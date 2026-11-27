@@ -38,6 +38,7 @@ class ServiceRegistry:
         self.rcon_routine_manager = None
         self.rcon_routine_scheduler = None
         self.event_manager = None
+        self.warzone_service = None
 
         # Discord
         self.discord_webhook = None

@@ -5,6 +5,7 @@ import {
   MapPin, Clock, Calendar, ArrowRight, Settings, Sparkles, RefreshCw
 } from 'lucide-react';
 import { ModuleToolPage } from '@/components/tools/ModuleToolPage';
+import { WarzoneSection } from '@/components/events/WarzoneSection';
 import { alert } from '@/lib/alert';
 import { 
   listEvents, createEvent, getEventDetails, updateEvent, deleteEvent,
@@ -892,6 +893,9 @@ export default function Events() {
             </div>
           )}
         </div>
+
+        {/* WARZONE */}
+        <WarzoneSection />
 
         {/* AGENDADOR DE EVENTOS */}
         <div className="card p-6 space-y-4">

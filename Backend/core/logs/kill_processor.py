@@ -719,6 +719,28 @@ class KillProcessor:
                                 )
                         except Exception as bounty_err:
                             logger.error(f"Erro ao processar Bounty Hunter Killstreak: {bounty_err}")
+
+                        try:
+                            import hashlib
+                            from app.extensions import get_services
+                            svc = get_services()
+                            wz_svc = getattr(svc, 'warzone_service', None)
+                            if wz_svc is not None:
+                                wz_kill_raw = f"{event.get('timestamp') or ''}|{killer_steam_id}|{victim_steam_id}"
+                                wz_kill_id = hashlib.sha256(wz_kill_raw.encode("utf-8", errors="ignore")).hexdigest()
+                                wz_svc.process_pvp_kill(
+                                    killer_steam_id=killer_steam_id,
+                                    killer_name=event.get('killer_profile_name') or 'Desconhecido',
+                                    victim_steam_id=victim_steam_id,
+                                    victim_name=event.get('victim_name') or 'Desconhecido',
+                                    victim_x=event.get('victim_location_x'),
+                                    victim_y=event.get('victim_location_y'),
+                                    killer_x=event.get('killer_location_x'),
+                                    killer_y=event.get('killer_location_y'),
+                                    kill_event_id=wz_kill_id,
+                                )
+                        except Exception as wz_err:
+                            logger.error(f"Erro ao processar Warzone PvP kill/death: {wz_err}")
                 
                 # Preparar estrutura para o banco
                 event_data = {

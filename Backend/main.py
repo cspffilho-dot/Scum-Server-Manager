@@ -331,6 +331,7 @@ _fishing_scheduler_stop_event = None
 vehicle_verification_service = None
 rcon_queue_manager = None
 event_manager = None
+warzone_service = None
 shop_buy_job_worker = None
 shop_delivery_worker = None
 player_gps_sync_service = None
@@ -682,7 +683,7 @@ def init_components(allow_gui_call=False):
     global backend_identity, owner_manager, heartbeat_manager, remote_command_handler, license_validator
 
     global log_processor, online_monitor, chat_processor, bunker_processor, chat_command_monitor, fishing_ranking_manager
-    global rcon_queue_manager, event_manager
+    global rcon_queue_manager, event_manager, warzone_service, warzone_service
     global permission_manager, ini_manager
     global squad_sync_service, squad_tk_jail_service, survival_stats_sync_service, chest_sync_service, vehicle_verification_service
     global player_gps_sync_service, player_skills_sync_service, bank_account_sync_service, elevated_users_manager
@@ -1691,6 +1692,18 @@ def init_components(allow_gui_call=False):
         event_manager.start()
         logger.debug("EventManager iniciado com sucesso")
 
+        # Inicializar WarzoneService
+        logger.debug("Inicializando WarzoneService...")
+        from core.events.warzone_service import WarzoneService
+        wz_cfg_path = path_helper.get_config_path() if hasattr(path_helper, "get_config_path") else "data/config.json"
+        warzone_service = WarzoneService.get_instance(
+            ssm_db_path=ssm_db_path,
+            config_path=wz_cfg_path,
+            logger=discord_logger,
+        )
+        warzone_service.start()
+        logger.debug("WarzoneService iniciado com sucesso")
+
         # Inicializar worker de jobs de compra (/buy)
         logger.debug("Inicializando worker de jobs de compra (/buy)...")
         shop_buy_job_worker = ShopBuyJobWorker(ssm_db_path, logger=logger)
@@ -2211,6 +2224,7 @@ def init_components(allow_gui_call=False):
         svc.logger = logger
         svc.rcon_queue_manager = rcon_queue_manager
         svc.event_manager = event_manager
+        svc.warzone_service = warzone_service
 
         # Servidor
         svc.server_manager = server_manager
@@ -2296,7 +2310,7 @@ def cleanup_components():
     global chest_inventory_sync_service
     global discord_bot_service, discord_webhook
     global scum_logs_cleanup_service, database_maintenance_service
-    global rcon_queue_manager, event_manager
+    global rcon_queue_manager, event_manager, warzone_service
     global elevated_users_manager, heartbeat_manager
     global chat_processor, bunker_processor, chat_command_monitor
     global shop_buy_job_worker, shop_delivery_worker, _fishing_scheduler_stop_event, fishing_ranking_manager
@@ -2327,7 +2341,17 @@ def cleanup_components():
                     logger.warn(f"Erro ao parar ShopBuyJobWorker: {e}")
             shop_buy_job_worker = None
 
-        # 2. Parar EventManager e RconQueueManager
+        # 2. Parar EventManager, WarzoneService e RconQueueManager
+        if warzone_service:
+            try:
+                warzone_service.stop()
+                if logger:
+                    logger.info("WarzoneService parado")
+            except Exception as e:
+                if logger:
+                    logger.warn(f"Erro ao parar WarzoneService: {e}")
+            warzone_service = None
+
         if event_manager:
             try:
                 event_manager.stop()

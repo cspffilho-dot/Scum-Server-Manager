@@ -107,6 +107,7 @@ class ChatCommandMonitor:
             # 'vbuy': r'/vbuy\b',  # Comando /vbuy (Desativado - entrega de veículos agora via RCON pela loja)
             'register': r'!register\b',  # Comando !register <CODE>
             'evento': r'/evento\b',  # Comando /evento <CÓDIGO>
+            'warzone': r'^\s*/warzone\b',  # Comando /warzone (Táxi Warzone)
         }
 
         # Inicializar default upgrade prices no config.json se não existirem (iniciam com 0 = desativado por padrão)
@@ -557,6 +558,21 @@ class ChatCommandMonitor:
                     steam_id=steam_id,
                     player_name=player,
                     message_text=msg,
+                )
+                try:
+                    if ts:
+                        ts_dt2 = datetime.strptime(ts, "%Y.%m.%d-%H.%M.%S")
+                        if not self.last_processed_chat_ts or ts_dt2 > self.last_processed_chat_ts:
+                            self.last_processed_chat_ts = ts_dt2
+                            self._save_last_processed_chat_ts()
+                except Exception:
+                    pass
+                return
+
+            if cmd == "warzone":
+                self._handle_warzone_command(
+                    steam_id=steam_id,
+                    player_name=player,
                 )
                 try:
                     if ts:
@@ -1045,6 +1061,24 @@ class ChatCommandMonitor:
         except Exception as e:
             try:
                 self.logger.error(f"Erro no manipulador _handle_evento_command: {e}")
+            except Exception:
+                pass
+
+    def _handle_warzone_command(self, steam_id: str, player_name: str) -> None:
+        try:
+            if not steam_id:
+                return
+            from app.extensions import get_services
+            from core.events.warzone_service import WarzoneService
+
+            svc = get_services()
+            wz_svc = getattr(svc, "warzone_service", None)
+            if wz_svc is None:
+                wz_svc = WarzoneService.get_instance(ssm_db_path=self.ssm_db_path, logger=self.logger)
+            wz_svc.handle_taxi_command(steam_id=str(steam_id), player_name=str(player_name or "Player"))
+        except Exception as e:
+            try:
+                self.logger.error(f"Erro no manipulador _handle_warzone_command: {e}")
             except Exception:
                 pass
 

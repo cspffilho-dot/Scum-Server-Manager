@@ -92,5 +92,8 @@ def register_all_blueprints(app):
     from app.routes.events import events_bp
     app.register_blueprint(events_bp)
 
+    from app.routes.warzone import warzone_bp
+    app.register_blueprint(warzone_bp)
+
     from app.routes.rcon_routine_routes import rcon_routine_bp
     app.register_blueprint(rcon_routine_bp)

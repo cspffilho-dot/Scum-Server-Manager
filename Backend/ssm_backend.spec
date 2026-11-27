@@ -145,6 +145,9 @@ a = Analysis(
         'utils.rcon_logger',
         'utils.bsbr_client',
         'utils.rcon_client',
+        'utils.scum_map_renderer',
+        'core.events.warzone_service',
+        'app.routes.warzone',
         # Discord Bot
         'discord',
         'discord.ext',
@@ -414,6 +417,9 @@ gui = Analysis(
         'utils.rcon_logger',
         'utils.bsbr_client',
         'utils.rcon_client',
+        'utils.scum_map_renderer',
+        'core.events.warzone_service',
+        'app.routes.warzone',
         'version',
 
         # Windows API (pywin32) - necessário para single instance

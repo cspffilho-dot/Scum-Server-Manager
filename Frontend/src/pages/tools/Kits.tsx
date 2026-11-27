@@ -10,11 +10,13 @@ import {
   type ShopAdminKit,
   type ShopAdminKitItemDetail,
 } from '@/services/shopAdmin';
+import { getWarzoneKitsUsage, type WarzoneKitUsageMap } from '@/services/warzone';
 import { Plus, Trash2, Edit2, Package, Sparkles, RefreshCw, X, AlertTriangle, Layers, ChevronDown, ChevronRight } from 'lucide-react';
 
 export default function Kits({ isTab = false }: { isTab?: boolean } = {}) {
   const { t } = useTranslation();
   const [kits, setKits] = useState<ShopAdminKit[]>([]);
+  const [warzoneUsage, setWarzoneUsage] = useState<WarzoneKitUsageMap>({});
   const [loading, setLoading] = useState(false);
   const [expandedKits, setExpandedKits] = useState<Record<string, boolean>>({});
 
@@ -51,11 +53,19 @@ export default function Kits({ isTab = false }: { isTab?: boolean } = {}) {
   const loadKits = async () => {
     setLoading(true);
     try {
-      const res = await getShopAdminKits();
+      const [res, wzRes] = await Promise.all([
+        getShopAdminKits(),
+        getWarzoneKitsUsage().catch(() => null),
+      ]);
       if (res.success && Array.isArray(res.data)) {
         setKits(res.data);
       } else {
         setKits([]);
+      }
+      if (wzRes && wzRes.success && wzRes.data) {
+        setWarzoneUsage(wzRes.data);
+      } else {
+        setWarzoneUsage({});
       }
     } catch (e) {
       console.error(e);
@@ -379,6 +389,17 @@ export default function Kits({ isTab = false }: { isTab?: boolean } = {}) {
                           {!!kit.auto_deliver_on_register && (
                             <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-green-500/15 border border-green-500/40 text-xs font-semibold text-green-300 ml-2">
                               Welcome Pack
+                            </span>
+                          )}
+                          {(warzoneUsage[kit.kit_id]?.length ?? 0) > 0 && (
+                            <span
+                              className="inline-flex items-center px-2 py-0.5 rounded-full bg-red-500/15 border border-red-500/40 text-xs font-semibold text-red-300 ml-2"
+                              title={t('tools.kits.warzoneTooltip', {
+                                arenas: warzoneUsage[kit.kit_id].map((a) => a.arena_name).join(', '),
+                                defaultValue: `Used in Warzone: ${warzoneUsage[kit.kit_id].map((a) => a.arena_name).join(', ')}`,
+                              })}
+                            >
+                              {t('tools.kits.warzoneBadge', { defaultValue: 'Warzone' })}
                             </span>
                           )}
                         </td>
