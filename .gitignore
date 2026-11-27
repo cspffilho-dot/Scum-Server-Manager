@@ -42,6 +42,7 @@ eggs/
 lib/
 !Frontend/src/lib/
 lib64/
+!Frontend/src/lib/
 parts/
 sdist/
 var/

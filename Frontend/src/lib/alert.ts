@@ -5,3 +5,4 @@ export const alert = (options: SweetAlertOptions): Promise<SweetAlertResult> => 
 };
 
 export default alert;
+
