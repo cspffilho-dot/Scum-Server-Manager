@@ -479,7 +479,7 @@ class ShopDeliveryService:
                 select_silent_spawn_executor,
             )
 
-            fantasma_sid = get_fantasma_steam_id()
+            fantasma_sid = get_fantasma_steam_id(ssm_db_path=self.ssm_db_path)
             admin_ids = get_admin_steam_ids(self.ssm_db_path)
             if not fantasma_sid and not admin_ids:
                 return state

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import threading
 import time
 from pathlib import Path
@@ -24,15 +25,25 @@ def clear_executor_caches() -> None:
         _admin_ids_cache.clear()
 
 
-def resolve_config_path(config_path: Optional[str] = None) -> Optional[str]:
-    """Resolve the active SSM config.json path."""
+def resolve_config_path(
+    config_path: Optional[str] = None,
+    ssm_db_path: Optional[str] = None,
+) -> Optional[str]:
+    """Resolve the active SSM config.json path (supports frozen EXE and arbitrary CWDs)."""
     if config_path and os.path.exists(config_path):
         return config_path
-    candidates = [
-        os.path.join("data", "config.json"),
-        os.path.join("Backend", "data", "config.json"),
-        str(Path(__file__).resolve().parent.parent / "data" / "config.json"),
-    ]
+    candidates: List[str] = []
+    if getattr(sys, "frozen", False):
+        candidates.append(str(Path(sys.executable).resolve().parent / "data" / "config.json"))
+    if ssm_db_path:
+        candidates.append(str(Path(ssm_db_path).resolve().parent / "config.json"))
+    candidates.extend(
+        [
+            os.path.join("data", "config.json"),
+            os.path.join("Backend", "data", "config.json"),
+            str(Path(__file__).resolve().parent.parent / "data" / "config.json"),
+        ]
+    )
     for cand in candidates:
         if os.path.exists(cand):
             return cand
@@ -76,9 +87,12 @@ def parse_fantasma_steam_id_from_ini(ini_path: Path) -> Optional[str]:
     return None
 
 
-def get_fantasma_steam_id(config_path: Optional[str] = None) -> Optional[str]:
+def get_fantasma_steam_id(
+    config_path: Optional[str] = None,
+    ssm_db_path: Optional[str] = None,
+) -> Optional[str]:
     """Return configured [fantasma] SteamID from installed bsbr_scum/config.ini (cached 30s)."""
-    resolved = resolve_config_path(config_path) or ""
+    resolved = resolve_config_path(config_path, ssm_db_path=ssm_db_path) or ""
     now_m = time.monotonic()
     with _cache_lock:
         cached = _fantasma_cache.get(resolved)
@@ -105,7 +119,7 @@ def get_fantasma_steam_id(config_path: Optional[str] = None) -> Optional[str]:
 
 def get_admin_steam_ids(ssm_db_path: str, config_path: Optional[str] = None) -> Set[str]:
     """Collect 17-digit admin/drone SteamIDs from SCUM ini files and SSM.db (cached 30s)."""
-    resolved = resolve_config_path(config_path) or ""
+    resolved = resolve_config_path(config_path, ssm_db_path=ssm_db_path) or ""
     cache_key = (str(ssm_db_path or ""), resolved)
     now_m = time.monotonic()
 
@@ -171,7 +185,7 @@ def select_online_admin_executor(
     if not admin_ids or not online_players:
         return None
 
-    fantasma_sid = get_fantasma_steam_id(config_path)
+    fantasma_sid = get_fantasma_steam_id(config_path, ssm_db_path=ssm_db_path)
     excluded = {s for s in (exclude_steam_id, fantasma_sid) if s}
 
     in_world_admins: List[str] = []
@@ -206,7 +220,7 @@ def select_silent_spawn_executor(
       - ("admin", admin_sid): online admin/drone not matching exclude_steam_id
       - ("none", None): no silent executor available
     """
-    fantasma_sid = get_fantasma_steam_id(config_path)
+    fantasma_sid = get_fantasma_steam_id(config_path, ssm_db_path=ssm_db_path)
     if fantasma_sid and fantasma_sid != exclude_steam_id:
         for p in online_players or []:
             if str(p.get("steam_id") or "").strip() == fantasma_sid:
