@@ -21,8 +21,9 @@ _last_rcon_delivery_ts: float = 0.0
 
 # Intervalos de proteção da Game Thread da Unreal Engine (anti-crash)
 _INTER_ORDER_COOLDOWN_SEC: float = 2.5
-_DELAY_NORMAL_ITEM_SEC: float = 0.8
+_DELAY_NORMAL_ITEM_SEC: float = 1.0
 _DELAY_HEAVY_ITEM_SEC: float = 2.0
+_MAX_SPAWN_QTY_PER_CMD: int = 1
 _KIT_BATCH_SIZE: int = 4
 _KIT_BATCH_PAUSE_SEC: float = 2.5
 _MAX_TRANSIENT_ATTEMPTS: int = 8
@@ -111,18 +112,12 @@ def _sanitize_asset_name(asset_name: str) -> str:
     return cleaned
 
 
-def _build_spawnitem_cmd(raw_setup: str, qty: int, steam_id: str) -> str:
-    """
-    Sanitiza o setup de um item (removendo sufixo _ES, corrigindo typos conhecidos
-    e posicionando corretamente a quantidade quando há StackCount embutido) e monta o comando RCON
-    usando o prefixo nativo 'as <SteamID>' do bsbr_scum para executar diretamente no
-    AConZPlayerController real do comprador (evitando o executor sintético 'fantasma' sem Pawn).
-    """
+def _parse_setup_parts(raw_setup: str) -> Tuple[str, Optional[str]]:
+    """Sanitize raw item setup and separate optional StackCount clause."""
     clean_setup = str(raw_setup).strip()
     if clean_setup.upper().endswith("_ES"):
         clean_setup = clean_setup[:-3].strip()
 
-    # Verificar se há StackCount embutido (ex: "Cash 1 StackCount 5000" ou "Cash StackCount 5000")
     m_stack = re.match(
         r"^(\S+?)(?:\s+\d+)?\s+(StackCount\s+\d+.*)$",
         clean_setup,
@@ -131,10 +126,39 @@ def _build_spawnitem_cmd(raw_setup: str, qty: int, steam_id: str) -> str:
     if m_stack:
         asset_name = _sanitize_asset_name(m_stack.group(1))
         stack_part = m_stack.group(2).strip()
-        return f"as {steam_id} spawnitem {asset_name} {int(qty)} {stack_part}"
+        return asset_name, stack_part
 
-    clean_setup = _sanitize_asset_name(clean_setup)
-    return f"as {steam_id} spawnitem {clean_setup} {int(qty)}"
+    return _sanitize_asset_name(clean_setup), None
+
+
+def _build_spawnitem_cmd(raw_setup: str, qty: int, steam_id: str) -> str:
+    """
+    Sanitiza o setup de um item (removendo sufixo _ES, corrigindo typos conhecidos
+    e posicionando corretamente a quantidade quando há StackCount embutido) e monta o comando RCON
+    usando o prefixo nativo 'as <SteamID>' do bsbr_scum para executar diretamente no
+    AConZPlayerController real do comprador.
+    """
+    asset_name, stack_part = _parse_setup_parts(raw_setup)
+    if stack_part:
+        return f"as {steam_id} spawnitem {asset_name} {int(qty)} {stack_part}"
+    return f"as {steam_id} spawnitem {asset_name} {int(qty)}"
+
+
+def _build_silent_location_spawnitem_cmd(
+    raw_setup: str,
+    qty: int,
+    x: float,
+    y: float,
+    z: float,
+    executor_steam_id: Optional[str] = None,
+) -> str:
+    """Build Location-targeted SpawnItem command via [fantasma] (bare) or 'as <AdminSteamID>' so the buyer sees no SpawnItem chat log."""
+    asset_name, stack_part = _parse_setup_parts(raw_setup)
+    loc_str = f"{{X={float(x):.3f} Y={float(y):.3f} Z={float(z):.3f}}}"
+    prefix = f"as {str(executor_steam_id).strip()} " if str(executor_steam_id or "").strip() else ""
+    if stack_part:
+        return f'{prefix}SpawnItem {asset_name} {int(qty)} {stack_part} Location "{loc_str}"'
+    return f'{prefix}SpawnItem {asset_name} {int(qty)} Location "{loc_str}"'
 
 
 def _wait_inter_order_cooldown() -> None:
@@ -260,12 +284,14 @@ class ShopDeliveryService:
                         )
                     return DeliveryJobResult(0, 0, 0)
 
+                online_players: List[Dict[str, Any]] = []
                 try:
-                    from utils.rcon_client import _parse_steam_ids_from_listplayers
+                    from utils.rcon_client import _parse_steam_ids_from_listplayers, parse_listplayers_response
                     raw_response = rcon_q.execute_command_sync("ListPlayers", delay_after=0.5, priority=10, origin="SHOP")
                     if raw_response and ("sem resposta" in raw_response.lower() or "tick do jogo" in raw_response.lower()):
                         rcon_q.trip_circuit(cooldown=20.0, reason=raw_response)
                         return DeliveryJobResult(0, 0, 0)
+                    online_players = parse_listplayers_response(raw_response or "")
                     online_steam_ids = set(_parse_steam_ids_from_listplayers(raw_response, exclude_lobby=True))
                 except Exception as e:
                     if self.logger:
@@ -309,6 +335,7 @@ class ShopDeliveryService:
                     ok, err = self._deliver_order_rcon(
                         order_id=order_id,
                         online_steam_ids=online_steam_ids,
+                        online_players=online_players,
                     )
                     if ok:
                         delivered += 1
@@ -378,7 +405,7 @@ class ShopDeliveryService:
         if cb_open:
             return False, f"RCON_CIRCUIT_OPEN:{cb_rem:.1f}s"
 
-        resp = rcon_q.execute_command_sync(cmd, delay_after=delay_after, priority=5, origin="SHOP")
+        resp = rcon_q.execute_command_sync(cmd, delay_after=delay_after, priority=5, timeout=60.0, origin="SHOP")
         if is_rcon_tick_frozen(resp):
             rcon_q.trip_circuit(cooldown=30.0, reason=resp or "RCON timeout during spawn")
             if self.logger:
@@ -426,11 +453,143 @@ class ShopDeliveryService:
         except Exception:
             pass
 
+    def _resolve_silent_shop_state(
+        self,
+        rcon_q: Any,
+        buyer_steam_id: str,
+        items: List[Any],
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        """Resolve silent Location-based SpawnItem executor ([fantasma] or online admin) and buyer position."""
+        state: Dict[str, Any] = {
+            "mode": "none",
+            "executor_sid": None,
+            "fallback_admin_sid": None,
+            "buyer_pos": None,
+        }
+        has_non_vehicle = any(not _is_vehicle(str(it["setup"])) for it in items)
+        if not has_non_vehicle:
+            return state
+
+        try:
+            from utils.rcon_executor_helper import (
+                get_admin_steam_ids,
+                get_fantasma_steam_id,
+                select_online_admin_executor,
+                select_silent_spawn_executor,
+            )
+
+            fantasma_sid = get_fantasma_steam_id()
+            admin_ids = get_admin_steam_ids(self.ssm_db_path)
+            if not fantasma_sid and not admin_ids:
+                return state
+
+            players_list = online_players
+            if players_list is None:
+                try:
+                    from utils.rcon_client import parse_listplayers_response
+                    raw_lp = rcon_q.execute_command_sync(
+                        "ListPlayers", delay_after=0.2, priority=5, timeout=8.0, origin="SHOP"
+                    )
+                    players_list = parse_listplayers_response(raw_lp or "") if raw_lp else []
+                except Exception:
+                    players_list = []
+
+            if not players_list:
+                return state
+
+            buyer_pos: Optional[Tuple[float, float, float]] = None
+            for p in players_list:
+                if str(p.get("steam_id") or "").strip() == str(buyer_steam_id).strip():
+                    if p.get("in_lobby"):
+                        continue
+                    px, py, pz = p.get("location_x"), p.get("location_y"), p.get("location_z")
+                    if px is not None and py is not None and pz is not None:
+                        fx, fy, fz = float(px), float(py), float(pz)
+                        if abs(fx) > 1.0 or abs(fy) > 1.0 or abs(fz) > 1.0:
+                            buyer_pos = (fx, fy, fz)
+                    break
+
+            if buyer_pos is None:
+                return state
+
+            mode, exec_sid = select_silent_spawn_executor(
+                players_list,
+                self.ssm_db_path,
+                exclude_steam_id=str(buyer_steam_id).strip(),
+            )
+            fb_admin = select_online_admin_executor(
+                players_list,
+                self.ssm_db_path,
+                exclude_steam_id=str(buyer_steam_id).strip(),
+            )
+            state["mode"] = mode
+            state["executor_sid"] = exec_sid
+            state["fallback_admin_sid"] = fb_admin if fb_admin != exec_sid else None
+            state["buyer_pos"] = buyer_pos
+        except Exception as e:
+            if self.logger:
+                self.logger.debug(f"ShopDelivery: falha ao resolver executor silencioso: {e}")
+        return state
+
+    def _execute_shop_item_spawn(
+        self,
+        rcon_q: Any,
+        raw_setup: str,
+        qty: int,
+        buyer_steam_id: str,
+        delay_sec: float,
+        silent_state: Dict[str, Any],
+    ) -> Tuple[bool, str, str]:
+        """Execute SpawnItem silently via [fantasma]/admin Location when available, falling back cleanly on RCON_ERROR."""
+        buyer_pos = silent_state.get("buyer_pos")
+        mode = str(silent_state.get("mode") or "none")
+
+        if buyer_pos is not None and mode != "none":
+            bx, by, bz = buyer_pos
+            cmd = _build_silent_location_spawnitem_cmd(
+                raw_setup,
+                qty,
+                bx,
+                by,
+                bz,
+                executor_steam_id=silent_state.get("executor_sid"),
+            )
+            ok_cmd, resp_or_err = self._execute_rcon_spawn(rcon_q, cmd, delay_sec)
+            if ok_cmd or not str(resp_or_err).startswith("RCON_ERROR:"):
+                return ok_cmd, resp_or_err, cmd
+
+            if self.logger:
+                self.logger.warn(
+                    f"ShopDelivery: executor silencioso ({mode}) recusado pelo SCUM ({resp_or_err}); tentando fallback."
+                )
+            fb_admin = silent_state.get("fallback_admin_sid")
+            if mode.startswith("fantasma") and fb_admin:
+                silent_state["mode"] = "admin"
+                silent_state["executor_sid"] = fb_admin
+                silent_state["fallback_admin_sid"] = None
+                cmd_admin = _build_silent_location_spawnitem_cmd(
+                    raw_setup, qty, bx, by, bz, executor_steam_id=fb_admin
+                )
+                ok_adm, resp_adm = self._execute_rcon_spawn(rcon_q, cmd_admin, delay_sec)
+                if ok_adm or not str(resp_adm).startswith("RCON_ERROR:"):
+                    return ok_adm, resp_adm, cmd_admin
+
+            # Disable silent mode for remaining items in this order and deliver normally
+            silent_state["mode"] = "none"
+            silent_state["executor_sid"] = None
+            silent_state["fallback_admin_sid"] = None
+
+        cmd_direct = _build_spawnitem_cmd(raw_setup, qty, buyer_steam_id)
+        ok_dir, resp_dir = self._execute_rcon_spawn(rcon_q, cmd_direct, delay_sec)
+        return ok_dir, resp_dir, cmd_direct
+
     def _deliver_order_rcon(
         self,
         order_id: str,
         online_steam_ids: Optional[set] = None,
         bypass_online_check: bool = False,
+        online_players: Optional[List[Dict[str, Any]]] = None,
     ) -> Tuple[bool, Optional[str]]:
         """Tenta entregar um pedido via RCON. Se o jogador estiver offline ou o RCON falhar, preserva o progresso."""
         attempt_count = 1
@@ -524,6 +683,13 @@ class ShopDeliveryService:
             # Respeitar intervalo entre pedidos consecutivos para não afogar a Game Thread
             _wait_inter_order_cooldown()
 
+            silent_state = self._resolve_silent_shop_state(
+                rcon_q,
+                steam_id,
+                items,
+                online_players=online_players,
+            )
+
             for it in items:
                 code = int(it["code"])
                 setup = str(it["setup"])
@@ -579,60 +745,59 @@ class ShopDeliveryService:
                             if already_sub_del >= sub_qty:
                                 continue
 
-                            # Pausa de respiro a cada lote (_KIT_BATCH_SIZE itens) para a física da UE4 estabilizar os itens no chão
-                            if spawned_in_batch > 0 and (spawned_in_batch % _KIT_BATCH_SIZE == 0):
-                                time.sleep(_KIT_BATCH_PAUSE_SEC)
-
                             delay_sec = (
                                 _DELAY_HEAVY_ITEM_SEC
                                 if _is_heavy_actor(sub_setup)
                                 else _DELAY_NORMAL_ITEM_SEC
                             )
+                            rem_sub = sub_qty - already_sub_del
+                            is_sub_vehicle = _is_vehicle(sub_setup)
 
-                            if _is_vehicle(sub_setup):
-                                rem_veh = sub_qty - already_sub_del
-                                for _v in range(rem_veh):
+                            for _u in range(rem_sub):
+                                # Pausa de respiro a cada lote (_KIT_BATCH_SIZE itens) para a física da UE4 estabilizar os itens no chão
+                                if spawned_in_batch > 0 and (spawned_in_batch % _KIT_BATCH_SIZE == 0):
+                                    time.sleep(_KIT_BATCH_PAUSE_SEC)
+
+                                if is_sub_vehicle:
                                     cmd = f"as {steam_id} spawnvehicle {sub_setup.strip()} 1"
                                     ok_cmd, resp_or_err = self._execute_rcon_spawn(rcon_q, cmd, delay_sec)
-                                    if not ok_cmd:
-                                        _mark_rcon_delivery_finished()
-                                        self._revert_or_fail_order(order_id, attempt_count, resp_or_err)
-                                        if self.logger:
-                                            self.logger.warn(
-                                                f"ShopDelivery RCON abortado em spawnvehicle ({sub_setup}) do pedido {order_id}: {resp_or_err}"
-                                            )
-                                        return False, resp_or_err
-                                    if self.logger:
-                                        self.logger.debug(f"Kit RCON spawnvehicle {sub_setup} → {resp_or_err}")
-                                    spawned_in_batch += 1
-                            else:
-                                cmd = _build_spawnitem_cmd(sub_setup, sub_qty, steam_id)
-                                ok_cmd, resp_or_err = self._execute_rcon_spawn(rcon_q, cmd, delay_sec)
+                                else:
+                                    ok_cmd, resp_or_err, cmd = self._execute_shop_item_spawn(
+                                        rcon_q,
+                                        sub_setup,
+                                        _MAX_SPAWN_QTY_PER_CMD,
+                                        steam_id,
+                                        delay_sec,
+                                        silent_state,
+                                    )
                                 if not ok_cmd:
                                     _mark_rcon_delivery_finished()
                                     self._revert_or_fail_order(order_id, attempt_count, resp_or_err)
                                     if self.logger:
+                                        kind = "spawnvehicle" if is_sub_vehicle else "spawnitem"
                                         self.logger.warn(
-                                            f"ShopDelivery RCON abortado em spawnitem ({sub_setup}) do pedido {order_id}: {resp_or_err}"
+                                            f"ShopDelivery RCON abortado em {kind} ({sub_setup}) do pedido {order_id}: {resp_or_err}"
                                         )
                                     return False, resp_or_err
                                 if self.logger:
                                     self.logger.debug(f"Kit RCON {cmd} → {resp_or_err}")
-                                spawned_in_batch += 1
 
-                            # Persistir progresso individual do sub-item do kit
-                            with ssm_tx(self.ssm_db_path) as conn_sub:
-                                conn_sub.execute(
-                                    """
-                                    INSERT INTO shop_delivery_item(order_id, code, qty_delivered, last_delivered_at)
-                                    VALUES(?, ?, ?, datetime('now'))
-                                    ON CONFLICT(order_id, code) DO UPDATE SET
-                                        qty_delivered = excluded.qty_delivered,
-                                        last_delivered_at = datetime('now')
-                                    """,
-                                    (order_id, synth_code, int(sub_qty)),
-                                )
-                            partial_kit_progress[synth_code] = int(sub_qty)
+                                spawned_in_batch += 1
+                                already_sub_del += 1
+
+                                # Persistir progresso unitário do sub-item do kit para retomar sem duplicar em caso de interrupção
+                                with ssm_tx(self.ssm_db_path) as conn_sub:
+                                    conn_sub.execute(
+                                        """
+                                        INSERT INTO shop_delivery_item(order_id, code, qty_delivered, last_delivered_at)
+                                        VALUES(?, ?, ?, datetime('now'))
+                                        ON CONFLICT(order_id, code) DO UPDATE SET
+                                            qty_delivered = excluded.qty_delivered,
+                                            last_delivered_at = datetime('now')
+                                        """,
+                                        (order_id, synth_code, int(already_sub_del)),
+                                    )
+                                partial_kit_progress[synth_code] = int(already_sub_del)
                 else:
                     delay_sec = (
                         _DELAY_HEAVY_ITEM_SEC
@@ -666,18 +831,37 @@ class ShopDeliveryService:
                                 )
                         continue
                     else:
-                        cmd = _build_spawnitem_cmd(setup, remaining, steam_id)
-                        ok_cmd, resp_or_err = self._execute_rcon_spawn(rcon_q, cmd, delay_sec)
-                        if not ok_cmd:
-                            _mark_rcon_delivery_finished()
-                            self._revert_or_fail_order(order_id, attempt_count, resp_or_err)
+                        for _ in range(remaining):
+                            ok_cmd, resp_or_err, cmd = self._execute_shop_item_spawn(
+                                rcon_q,
+                                setup,
+                                _MAX_SPAWN_QTY_PER_CMD,
+                                steam_id,
+                                delay_sec,
+                                silent_state,
+                            )
+                            if not ok_cmd:
+                                _mark_rcon_delivery_finished()
+                                self._revert_or_fail_order(order_id, attempt_count, resp_or_err)
+                                if self.logger:
+                                    self.logger.warn(
+                                        f"ShopDelivery RCON abortado em spawnitem ({setup}) do pedido {order_id}: {resp_or_err}"
+                                    )
+                                return False, resp_or_err
                             if self.logger:
-                                self.logger.warn(
-                                    f"ShopDelivery RCON abortado em spawnitem ({setup}) do pedido {order_id}: {resp_or_err}"
+                                self.logger.debug(f"{cmd} (original: {setup}) → {resp_or_err}")
+                            with ssm_tx(self.ssm_db_path) as conn_del_unit:
+                                conn_del_unit.execute(
+                                    """
+                                    INSERT INTO shop_delivery_item(order_id, code, qty_delivered, last_delivered_at)
+                                    VALUES(?, ?, 1, datetime('now'))
+                                    ON CONFLICT(order_id, code) DO UPDATE SET
+                                        qty_delivered = MIN(?, shop_delivery_item.qty_delivered + 1),
+                                        last_delivered_at = datetime('now')
+                                    """,
+                                    (order_id, code, qty),
                                 )
-                            return False, resp_or_err
-                        if self.logger:
-                            self.logger.debug(f"{cmd} (original: {setup}) → {resp_or_err}")
+                        continue
 
                 # Registrar entrega do item (e limpar marcadores temporários negativos se for kit)
                 with ssm_tx(self.ssm_db_path) as conn_del:

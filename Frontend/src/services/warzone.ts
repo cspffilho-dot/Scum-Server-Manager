@@ -33,6 +33,7 @@ export type WarzoneArena = {
   taxi_points_count: number;
   drop_points_count: number;
   kits_count: number;
+  drop_rules_count?: number;
   ready: boolean;
   validation_errors: string[];
   created_at: string;
@@ -49,10 +50,19 @@ export type WarzonePoint = {
   last_used_at?: string | null;
 };
 
+export type WarzoneDropRule = {
+  rule_id?: number;
+  arena_id?: number;
+  min_players: number;
+  drops_count: number;
+  interval_minutes: number;
+};
+
 export type WarzoneArenaDetails = WarzoneArena & {
   taxi_points: WarzonePoint[];
   drop_points: WarzonePoint[];
   kit_ids: string[];
+  drop_rules?: WarzoneDropRule[];
 };
 
 export type WarzoneArenaSavePayload = {
@@ -84,11 +94,13 @@ export type WarzoneSettings = {
   private_ok_color: string;
   private_err_color: string;
   pre_warning_minutes: string;
+  open_reminder_cooldown_minutes: string;
   taxi_min_distance_m: string;
   discord_embed_language: string;
   msg_pre_warning: string;
   msg_start: string;
   msg_kit_drop: string;
+  msg_open_reminder: string;
   msg_end: string;
   msg_taxi_inactive: string;
   msg_taxi_unregistered: string;
@@ -176,6 +188,14 @@ export async function syncWarzoneArenaKits(
   kitIds: string[]
 ): Promise<ApiResponse<void>> {
   const { data } = await api.put<ApiResponse<void>>(`/warzone/arenas/${arenaId}/kits/sync`, { kit_ids: kitIds });
+  return data;
+}
+
+export async function syncWarzoneDropRules(
+  arenaId: number,
+  rules: Array<{ min_players: number; drops_count: number; interval_minutes: number }>
+): Promise<ApiResponse<WarzoneDropRule[]>> {
+  const { data } = await api.put<ApiResponse<WarzoneDropRule[]>>(`/warzone/arenas/${arenaId}/drop-rules/sync`, { rules });
   return data;
 }
 

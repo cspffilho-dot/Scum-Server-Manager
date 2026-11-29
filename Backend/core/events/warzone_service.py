@@ -44,11 +44,13 @@ DEFAULT_WARZONE_SETTINGS: Dict[str, str] = {
     "private_ok_color": "6",
     "private_err_color": "7",
     "pre_warning_minutes": "30",
+    "open_reminder_cooldown_minutes": "10",
     "taxi_min_distance_m": "80",
     "discord_embed_language": "en",
     "msg_pre_warning": "[WARZONE] {arena} ({sector}) starts in {minutes} min! Everyone can join. Discord-registered players can use /warzone in local chat for a taxi.",
     "msg_start": "[WARZONE] {arena} ({sector}) is NOW ACTIVE until {end_time}! Kill: +{kill_bonus} | Death: -{death_penalty}. Everyone can join; registered players can use /warzone (cooldown: {cooldown} min).",
     "msg_kit_drop": "[WARZONE] {kit} dropped in {arena}! Active until {end_time} - Discord-registered players can use /warzone.",
+    "msg_open_reminder": "[WARZONE] {arena} ({sector}) is OPEN until {end_time}! Use /warzone in local chat for a taxi and fight for drops!",
     "msg_end": "[WARZONE] {arena} has ended! Thanks for fighting.",
     "msg_taxi_inactive": "[WARZONE] No Warzone event is currently active.",
     "msg_taxi_unregistered": "[WARZONE] The /warzone taxi is exclusive to Discord-registered players. However, {arena} is open to everyone - you can travel there normally!",
@@ -61,6 +63,13 @@ DEFAULT_WARZONE_SETTINGS: Dict[str, str] = {
     "msg_death_penalty": "[WARZONE] -{death_penalty} coins lost for dying in {arena}.",
     "msg_squad_tk_penalty": "[WARZONE] Squad Team-Kill in {arena}! Both {killer} and {victim} lost {death_penalty} coins.",
 }
+
+DEFAULT_WARZONE_DROP_RULES: List[Dict[str, int]] = [
+    {"min_players": 1, "drops_count": 0, "interval_minutes": 0},
+    {"min_players": 2, "drops_count": 1, "interval_minutes": 10},
+    {"min_players": 3, "drops_count": 1, "interval_minutes": 5},
+    {"min_players": 4, "drops_count": 2, "interval_minutes": 7},
+]
 
 _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     "en": {
@@ -295,13 +304,21 @@ def _sanitize_asset_name(asset_name: str) -> str:
     return cleaned
 
 
-def _build_location_spawnitem_cmd(raw_setup: str, qty: int, x: float, y: float, z: float) -> str:
-    """Build bsbr_scum 0.4.0 compatible SpawnItem command at exact world coordinates without '#'."""
+def _build_location_spawnitem_cmd(
+    raw_setup: str,
+    qty: int,
+    x: float,
+    y: float,
+    z: float,
+    executor_steam_id: Optional[str] = None,
+) -> str:
+    """Build bsbr_scum 0.4.0 compatible SpawnItem command at exact world coordinates without '#', optionally scoped to an admin/drone executor."""
     clean_setup = str(raw_setup or "").strip()
     if clean_setup.upper().endswith("_ES"):
         clean_setup = clean_setup[:-3].strip()
 
     loc_str = f"{{X={float(x):.3f} Y={float(y):.3f} Z={float(z):.3f}}}"
+    prefix = f"as {str(executor_steam_id).strip()} " if str(executor_steam_id or "").strip() else ""
     m_stack = re.match(
         r"^(\S+?)(?:\s+\d+)?\s+(StackCount\s+\d+.*)$",
         clean_setup,
@@ -311,13 +328,13 @@ def _build_location_spawnitem_cmd(raw_setup: str, qty: int, x: float, y: float, 
         asset_name = _sanitize_asset_name(m_stack.group(1))
         stack_part = m_stack.group(2).strip()
         if _is_vehicle(asset_name):
-            return f'SpawnVehicle {asset_name} {int(qty)} Location "{loc_str}"'
-        return f'SpawnItem {asset_name} {int(qty)} {stack_part} Location "{loc_str}"'
+            return f'{prefix}SpawnVehicle {asset_name} {int(qty)} Location "{loc_str}"'
+        return f'{prefix}SpawnItem {asset_name} {int(qty)} {stack_part} Location "{loc_str}"'
 
     asset_name = _sanitize_asset_name(clean_setup)
     if _is_vehicle(asset_name):
-        return f'SpawnVehicle {asset_name} {int(qty)} Location "{loc_str}"'
-    return f'SpawnItem {asset_name} {int(qty)} Location "{loc_str}"'
+        return f'{prefix}SpawnVehicle {asset_name} {int(qty)} Location "{loc_str}"'
+    return f'{prefix}SpawnItem {asset_name} {int(qty)} Location "{loc_str}"'
 
 
 def _format_duration_short(seconds: int) -> str:
@@ -363,6 +380,8 @@ class WarzoneService:
         self._thread: Optional[threading.Thread] = None
         self._state_lock = threading.RLock()
         self._last_embed_refresh_ts: float = 0.0
+        self._last_drop_check_ts: float = 0.0
+        self._admin_ids_cache: Tuple[float, set] = (0.0, set())
         self.ensure_tables()
 
     def ensure_tables(self) -> None:
@@ -410,6 +429,40 @@ class WarzoneService:
             existing_cols = {str(r[1]) for r in cur_cols.fetchall()}
             if "taxi_cost" not in existing_cols:
                 conn.execute("ALTER TABLE warzone_arenas ADD COLUMN taxi_cost INTEGER NOT NULL DEFAULT 0")
+            if "drop_rules_configured" not in existing_cols:
+                conn.execute("ALTER TABLE warzone_arenas ADD COLUMN drop_rules_configured INTEGER NOT NULL DEFAULT 0")
+            if "last_open_reminder_time" not in existing_cols:
+                conn.execute("ALTER TABLE warzone_arenas ADD COLUMN last_open_reminder_time TEXT DEFAULT NULL")
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS warzone_drop_rules (
+                    rule_id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    arena_id INTEGER NOT NULL,
+                    min_players INTEGER NOT NULL,
+                    drops_count INTEGER NOT NULL DEFAULT 1,
+                    interval_minutes INTEGER NOT NULL DEFAULT 10,
+                    UNIQUE(arena_id, min_players),
+                    FOREIGN KEY(arena_id) REFERENCES warzone_arenas(arena_id) ON DELETE CASCADE
+                )
+                """
+            )
+            cur_unseeded = conn.execute(
+                "SELECT arena_id FROM warzone_arenas WHERE COALESCE(drop_rules_configured, 0) = 0"
+            )
+            unseeded_ids = [int(r[0]) for r in cur_unseeded.fetchall()]
+            for aid in unseeded_ids:
+                for rule in DEFAULT_WARZONE_DROP_RULES:
+                    conn.execute(
+                        """
+                        INSERT OR IGNORE INTO warzone_drop_rules (arena_id, min_players, drops_count, interval_minutes)
+                        VALUES (?, ?, ?, ?)
+                        """,
+                        (aid, int(rule["min_players"]), int(rule["drops_count"]), int(rule["interval_minutes"])),
+                    )
+                conn.execute(
+                    "UPDATE warzone_arenas SET drop_rules_configured = 1 WHERE arena_id = ?",
+                    (aid,),
+                )
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS warzone_taxi_points (
@@ -611,6 +664,8 @@ class WarzoneService:
         arena["drop_points_count"] = int(cur.fetchone()[0] or 0)
         cur = conn.execute("SELECT COUNT(*) FROM warzone_arena_kits WHERE arena_id = ?", (arena_id,))
         arena["kits_count"] = int(cur.fetchone()[0] or 0)
+        cur = conn.execute("SELECT COUNT(*) FROM warzone_drop_rules WHERE arena_id = ?", (arena_id,))
+        arena["drop_rules_count"] = int(cur.fetchone()[0] or 0)
         readiness = self._validate_arena_ready_with_conn(arena, conn)
         arena["ready"] = readiness["ready"]
         arena["validation_errors"] = readiness["errors"]
@@ -669,6 +724,7 @@ class WarzoneService:
                 (int(arena_id),),
             )
             arena["kit_ids"] = [str(r[0]) for r in cur.fetchall()]
+            arena["drop_rules"] = self.get_drop_rules(arena_id, conn=conn)
             return arena
 
     @staticmethod
@@ -740,8 +796,21 @@ class WarzoneService:
                     death_penalty,
                 ),
             )
+            arena_id = int(cur.lastrowid)
+            for rule in DEFAULT_WARZONE_DROP_RULES:
+                conn.execute(
+                    """
+                    INSERT OR IGNORE INTO warzone_drop_rules (arena_id, min_players, drops_count, interval_minutes)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (arena_id, int(rule["min_players"]), int(rule["drops_count"]), int(rule["interval_minutes"])),
+                )
+            conn.execute(
+                "UPDATE warzone_arenas SET drop_rules_configured = 1 WHERE arena_id = ?",
+                (arena_id,),
+            )
             conn.commit()
-            return int(cur.lastrowid)
+            return arena_id
 
     def update_arena(self, arena_id: int, data: Dict[str, Any]) -> bool:
         existing = self.get_arena(arena_id)
@@ -837,6 +906,7 @@ class WarzoneService:
             conn.execute("DELETE FROM warzone_taxi_points WHERE arena_id = ?", (int(arena_id),))
             conn.execute("DELETE FROM warzone_drop_points WHERE arena_id = ?", (int(arena_id),))
             conn.execute("DELETE FROM warzone_arena_kits WHERE arena_id = ?", (int(arena_id),))
+            conn.execute("DELETE FROM warzone_drop_rules WHERE arena_id = ?", (int(arena_id),))
             conn.execute("DELETE FROM warzone_taxi_cooldowns WHERE arena_id = ?", (int(arena_id),))
             conn.execute("DELETE FROM warzone_arenas WHERE arena_id = ?", (int(arena_id),))
             conn.commit()
@@ -898,6 +968,84 @@ class WarzoneService:
                 )
             conn.execute("UPDATE warzone_arenas SET updated_at = datetime('now') WHERE arena_id = ?", (int(arena_id),))
             conn.commit()
+
+    def get_drop_rules(self, arena_id: int, conn: Optional[sqlite3.Connection] = None) -> List[Dict[str, int]]:
+        """Return player-count drop scaling rules for an arena sorted ascending by min_players."""
+        def _query(c: sqlite3.Connection) -> List[Dict[str, int]]:
+            c.row_factory = sqlite3.Row
+            cur = c.execute(
+                """
+                SELECT rule_id, arena_id, min_players, drops_count, interval_minutes
+                FROM warzone_drop_rules
+                WHERE arena_id = ?
+                ORDER BY min_players ASC
+                """,
+                (int(arena_id),),
+            )
+            return [
+                {
+                    "rule_id": int(r["rule_id"]),
+                    "arena_id": int(r["arena_id"]),
+                    "min_players": int(r["min_players"]),
+                    "drops_count": int(r["drops_count"]),
+                    "interval_minutes": int(r["interval_minutes"]),
+                }
+                for r in cur.fetchall()
+            ]
+
+        if conn is not None:
+            return _query(conn)
+        with DatabaseConnector.get_connection(self.ssm_db_path) as db_conn:
+            return _query(db_conn)
+
+    def sync_drop_rules(self, arena_id: int, rules: List[Dict[str, Any]]) -> List[Dict[str, int]]:
+        """Replace dynamic player-count drop rules for an arena."""
+        deduped: Dict[int, Dict[str, int]] = {}
+        for r in rules or []:
+            if not isinstance(r, dict):
+                continue
+            min_players = max(1, int(r.get("min_players") or 1))
+            drops_count = max(0, int(r.get("drops_count") if r.get("drops_count") is not None else 0))
+            interval_minutes = 0 if drops_count == 0 else max(1, int(r.get("interval_minutes") or 10))
+            deduped[min_players] = {
+                "min_players": min_players,
+                "drops_count": drops_count,
+                "interval_minutes": interval_minutes,
+            }
+
+        ordered_rules = sorted(deduped.values(), key=lambda item: item["min_players"])
+        with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
+            conn.execute("DELETE FROM warzone_drop_rules WHERE arena_id = ?", (int(arena_id),))
+            for rule in ordered_rules:
+                conn.execute(
+                    """
+                    INSERT INTO warzone_drop_rules (arena_id, min_players, drops_count, interval_minutes)
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    (int(arena_id), rule["min_players"], rule["drops_count"], rule["interval_minutes"]),
+                )
+            conn.execute(
+                "UPDATE warzone_arenas SET drop_rules_configured = 1, updated_at = datetime('now') WHERE arena_id = ?",
+                (int(arena_id),),
+            )
+            conn.commit()
+        return self.get_drop_rules(arena_id)
+
+    @staticmethod
+    def resolve_drop_rule(rules: List[Dict[str, Any]], players_in_zone: int) -> Optional[Dict[str, int]]:
+        """Select the highest min_players rule <= players_in_zone; returns None when 0 players or no rule matches."""
+        count = int(players_in_zone or 0)
+        if count <= 0 or not rules:
+            return None
+        matching = [r for r in rules if int(r.get("min_players") or 0) <= count]
+        if not matching:
+            return None
+        best = max(matching, key=lambda r: int(r.get("min_players") or 0))
+        return {
+            "min_players": int(best["min_players"]),
+            "drops_count": int(best.get("drops_count") or 0),
+            "interval_minutes": int(best.get("interval_minutes") or 0),
+        }
 
     def get_kits_usage_map(self) -> Dict[str, List[Dict[str, Any]]]:
         """Return mapping {kit_id: [{arena_id, arena_name}, ...]} for Kits tab badge display."""
@@ -1028,19 +1176,111 @@ class WarzoneService:
             pass
         return players
 
+    def _get_fantasma_steam_id(self) -> Optional[str]:
+        from utils.rcon_executor_helper import get_fantasma_steam_id
+
+        return get_fantasma_steam_id(self._resolve_config_path())
+
+    def _filter_real_players(
+        self,
+        players: Optional[List[Dict[str, Any]]],
+    ) -> List[Dict[str, Any]]:
+        """Exclude synthetic [fantasma] pawn/controller from real-player counts and broadcasts."""
+        if not players:
+            return []
+        fantasma_sid = self._get_fantasma_steam_id()
+        if not fantasma_sid:
+            return list(players)
+        return [p for p in players if str(p.get("steam_id") or "").strip() != fantasma_sid]
+
+    def get_players_in_arena(
+        self,
+        arena: Dict[str, Any],
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> List[Dict[str, Any]]:
+        """Return real non-lobby players whose position falls inside the arena bounds."""
+        players = self._filter_real_players(
+            online_players if online_players is not None else self.get_online_players_live()
+        )
+        inside: List[Dict[str, Any]] = []
+        for p in players:
+            if p.get("in_lobby"):
+                continue
+            if self.is_point_in_arena(arena, p.get("location_x"), p.get("location_y")):
+                inside.append(p)
+        return inside
+
     def count_players_in_arena(
         self,
         arena: Dict[str, Any],
         online_players: Optional[List[Dict[str, Any]]] = None,
     ) -> int:
-        players = online_players if online_players is not None else self.get_online_players_live()
-        count = 0
-        for p in players:
-            if p.get("in_lobby"):
-                continue
-            if self.is_point_in_arena(arena, p.get("location_x"), p.get("location_y")):
-                count += 1
-        return count
+        return len(self.get_players_in_arena(arena, online_players=online_players))
+
+    def count_competing_factions_in_arena(
+        self,
+        arena: Dict[str, Any],
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> Tuple[int, int]:
+        """
+        Return (total_players_in_zone, distinct_competing_factions_in_zone).
+        Members of the same squad share one faction; solo players each count as one faction.
+        Periodic drops require distinct_competing_factions >= 2 so one player or one squad cannot farm drops alone.
+        """
+        in_zone = self.get_players_in_arena(arena, online_players=online_players)
+        if not in_zone:
+            return 0, 0
+
+        steam_ids = [str(p.get("steam_id") or "").strip() for p in in_zone if p.get("steam_id")]
+        squad_map: Dict[str, str] = {}
+        if steam_ids:
+            try:
+                placeholders = ",".join("?" for _ in steam_ids)
+                with DatabaseConnector.get_connection(self.ssm_db_path) as conn:
+                    cur = conn.execute(
+                        f"SELECT player_steam_id, squad_id FROM squad_member_snapshot WHERE player_steam_id IN ({placeholders})",
+                        tuple(steam_ids),
+                    )
+                    for row in cur.fetchall():
+                        psid = str(row[0] or "").strip()
+                        sqid = str(row[1] or "").strip()
+                        if psid and sqid:
+                            squad_map[psid] = sqid
+            except Exception as e:
+                self.logger.debug(f"[WARZONE] Squad lookup fallback (treating as solo): {e}")
+
+        factions = set()
+        for sid in steam_ids:
+            sqid = squad_map.get(sid)
+            if sqid:
+                factions.add(("squad", sqid))
+            else:
+                factions.add(("solo", sid))
+        return len(in_zone), len(factions)
+
+    def _get_admin_steam_ids(self) -> set:
+        """Collect SteamID64s of admins/drone operators from SCUM ini files and SSM.db."""
+        from utils.rcon_executor_helper import get_admin_steam_ids
+
+        return get_admin_steam_ids(self.ssm_db_path, self._resolve_config_path())
+
+    def _select_spawn_executor_steam_id(
+        self,
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> Optional[str]:
+        """Pick silent SpawnItem executor ([fantasma] or online admin/drone) so players never see SpawnItem messages."""
+        from utils.rcon_executor_helper import get_admin_steam_ids, select_silent_spawn_executor
+
+        players = online_players
+        if players is None and (self._get_fantasma_steam_id() or get_admin_steam_ids(self.ssm_db_path, self._resolve_config_path())):
+            players = self.get_online_players_live()
+
+        _mode, executor_sid = select_silent_spawn_executor(
+            players,
+            self.ssm_db_path,
+            config_path=self._resolve_config_path(),
+        )
+        return executor_sid
 
     def _is_in_restart_cooldown(self) -> bool:
         try:
@@ -1105,9 +1345,10 @@ class WarzoneService:
 
         color_raw = str(settings.get("chat_color", "2")).strip()
         chat_type = int(color_raw) if color_raw.isdigit() and int(color_raw) in (0, 2, 3, 4, 6, 7) else 2
+        fantasma_sid = self._get_fantasma_steam_id()
         online_ids: List[str] = []
         try:
-            players = self.get_online_players_live()
+            players = self._filter_real_players(self.get_online_players_live())
             online_ids = [str(p["steam_id"]) for p in players if p.get("steam_id")]
         except Exception:
             online_ids = []
@@ -1116,7 +1357,9 @@ class WarzoneService:
             try:
                 with DatabaseConnector.get_connection(self.ssm_db_path) as conn:
                     cur = conn.execute("SELECT steam_id FROM players_online WHERE status = 'online'")
-                    online_ids = [str(r[0]) for r in cur.fetchall() if r[0]]
+                    online_ids = [
+                        str(r[0]) for r in cur.fetchall() if r[0] and str(r[0]).strip() != fantasma_sid
+                    ]
             except Exception:
                 online_ids = []
 
@@ -1189,6 +1432,7 @@ class WarzoneService:
                         last_start_time = ?,
                         last_drop_time = NULL,
                         next_drop_time = ?,
+                        last_open_reminder_time = NULL,
                         last_dropped_kit_id = NULL,
                         last_drop_point_id = NULL,
                         pending_initial_drops = 1,
@@ -1221,13 +1465,13 @@ class WarzoneService:
                 return
 
             players = self.get_online_players_live()
-            alive_players = [p for p in players if not p.get("in_lobby")]
+            alive_players = [p for p in self._filter_real_players(players) if not p.get("in_lobby")]
 
             # Post Discord live card (in #events only, no extra warning messages)
             self._post_or_update_discord_card(arena, status="active", online_players=players, include_image=True)
 
             if alive_players:
-                self._execute_initial_drops(arena_id)
+                self._execute_initial_drops(arena_id, online_players=players)
             else:
                 self.logger.info(
                     f"[WARZONE] Arena '{arena['name']}' started with 0 alive players; deferring initial kit drops until a player is in the world."
@@ -1278,10 +1522,10 @@ class WarzoneService:
         if arena.get("status") != "active":
             return {"success": False, "error": "ARENA_NOT_ACTIVE"}
         players = self.get_online_players_live()
-        if not any(not p.get("in_lobby") for p in players):
+        if not any(not p.get("in_lobby") for p in self._filter_real_players(players)):
             return {"success": False, "error": "NO_ALIVE_PLAYERS_ONLINE"}
 
-        result = self._execute_single_random_drop(arena_id)
+        result = self._execute_single_random_drop(arena_id, online_players=players)
         if result.get("success"):
             updated = self.get_arena(arena_id)
             if updated:
@@ -1292,7 +1536,11 @@ class WarzoneService:
                 ).start()
         return result
 
-    def _execute_initial_drops(self, arena_id: int) -> bool:
+    def _execute_initial_drops(
+        self,
+        arena_id: int,
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> bool:
         details = self.get_arena_details(arena_id)
         if not details or details.get("status") != "active":
             return False
@@ -1311,7 +1559,18 @@ class WarzoneService:
 
         # Clear pending_initial_drops before dispatching so scheduler doesn't double-fire
         now = datetime.now()
-        drop_interval = max(1, int(details.get("drop_interval_minutes") or 10))
+        players_list = online_players if online_players is not None else self.get_online_players_live()
+        players_in_zone, competing_factions = self.count_competing_factions_in_arena(details, online_players=players_list)
+        rule = self.resolve_drop_rule(details.get("drop_rules") or [], players_in_zone)
+        next_drop_iso: Optional[str] = None
+        if (
+            competing_factions >= 2
+            and rule
+            and int(rule["drops_count"]) >= 1
+            and int(rule["interval_minutes"]) >= 1
+        ):
+            next_drop_iso = (now + timedelta(minutes=int(rule["interval_minutes"]))).isoformat()
+
         with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
             conn.execute(
                 """
@@ -1321,14 +1580,21 @@ class WarzoneService:
                     next_drop_time = ?
                 WHERE arena_id = ?
                 """,
-                (now.isoformat(), (now + timedelta(minutes=drop_interval)).isoformat(), int(arena_id)),
+                (now.isoformat(), next_drop_iso, int(arena_id)),
             )
             conn.commit()
 
+        executor_steam_id = self._select_spawn_executor_steam_id(online_players=players_list)
         last_kit_id = None
         last_point_id = None
         for kit, pt in zip(chosen_kits, chosen_points):
-            self._drop_kit_at_point(details, kit, pt)
+            self._drop_kit_at_point(
+                details,
+                kit,
+                pt,
+                executor_steam_id=executor_steam_id,
+                announce=False,
+            )
             last_kit_id = str(kit["kit_id"])
             last_point_id = int(pt["point_id"])
 
@@ -1346,7 +1612,13 @@ class WarzoneService:
             conn.commit()
         return True
 
-    def _execute_single_random_drop(self, arena_id: int) -> Dict[str, Any]:
+    def _execute_scheduled_drops(
+        self,
+        arena_id: int,
+        drops_count: int,
+        interval_minutes: int,
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         details = self.get_arena_details(arena_id)
         if not details or details.get("status") != "active":
             return {"success": False, "error": "ARENA_NOT_ACTIVE"}
@@ -1356,18 +1628,35 @@ class WarzoneService:
         if not valid_kits or not drop_points:
             return {"success": False, "error": "MISSING_KITS_OR_DROP_POINTS"}
 
+        actual_count = max(1, min(int(drops_count), len(drop_points)))
         last_kit_id = details.get("last_dropped_kit_id")
         last_point_id = details.get("last_drop_point_id")
 
-        kit_pool = [k for k in valid_kits if str(k["kit_id"]) != str(last_kit_id)] if len(valid_kits) >= 2 and last_kit_id else valid_kits
-        point_pool = [p for p in drop_points if int(p["point_id"]) != int(last_point_id)] if len(drop_points) >= 2 and last_point_id else drop_points
+        kit_pool = [k for k in valid_kits if str(k["kit_id"]) != str(last_kit_id)] if last_kit_id else valid_kits
+        point_pool = [p for p in drop_points if int(p["point_id"]) != int(last_point_id)] if last_point_id else drop_points
 
-        chosen_kit = random.choice(kit_pool or valid_kits)
-        chosen_point = random.choice(point_pool or drop_points)
+        chosen_points = random.sample(point_pool if len(point_pool) >= actual_count else drop_points, actual_count)
+        if len(kit_pool) >= actual_count:
+            chosen_kits = random.sample(kit_pool, actual_count)
+        elif len(valid_kits) >= actual_count:
+            chosen_kits = random.sample(valid_kits, actual_count)
+        else:
+            chosen_kits = [random.choice(kit_pool or valid_kits) for _ in range(actual_count)]
 
-        ok = self._drop_kit_at_point(details, chosen_kit, chosen_point)
+        executor_steam_id = self._select_spawn_executor_steam_id(online_players=online_players)
+        any_ok = False
+        drops_executed = 0
+        last_kit = chosen_kits[-1]
+        last_point = chosen_points[-1]
+        for kit, pt in zip(chosen_kits, chosen_points):
+            if self._drop_kit_at_point(details, kit, pt, executor_steam_id=executor_steam_id):
+                any_ok = True
+                drops_executed += 1
+            last_kit = kit
+            last_point = pt
+
         now = datetime.now()
-        drop_interval = max(1, int(details.get("drop_interval_minutes") or 10))
+        safe_interval = max(1, int(interval_minutes or details.get("drop_interval_minutes") or 10))
         with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
             conn.execute(
                 """
@@ -1380,16 +1669,49 @@ class WarzoneService:
                 """,
                 (
                     now.isoformat(),
-                    (now + timedelta(minutes=drop_interval)).isoformat(),
-                    str(chosen_kit["kit_id"]),
-                    int(chosen_point["point_id"]),
+                    (now + timedelta(minutes=safe_interval)).isoformat(),
+                    str(last_kit["kit_id"]),
+                    int(last_point["point_id"]),
                     int(arena_id),
                 ),
             )
             conn.commit()
-        return {"success": ok, "kit_name": chosen_kit["name"], "point_name": chosen_point["name"]}
+        return {
+            "success": any_ok,
+            "drops_executed": drops_executed,
+            "kit_name": last_kit["name"],
+            "point_name": last_point["name"],
+        }
 
-    def _drop_kit_at_point(self, arena: Dict[str, Any], kit: Dict[str, Any], point: Dict[str, Any]) -> bool:
+    def _execute_single_random_drop(
+        self,
+        arena_id: int,
+        online_players: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
+        arena = self.get_arena(arena_id)
+        interval = max(1, int((arena or {}).get("drop_interval_minutes") or 10))
+        res = self._execute_scheduled_drops(
+            arena_id,
+            drops_count=1,
+            interval_minutes=interval,
+            online_players=online_players,
+        )
+        if not res.get("success") and res.get("error"):
+            return res
+        return {
+            "success": bool(res.get("success")),
+            "kit_name": res.get("kit_name"),
+            "point_name": res.get("point_name"),
+        }
+
+    def _drop_kit_at_point(
+        self,
+        arena: Dict[str, Any],
+        kit: Dict[str, Any],
+        point: Dict[str, Any],
+        executor_steam_id: Optional[str] = None,
+        announce: bool = True,
+    ) -> bool:
         """Spawn a kit's items at a drop point using safe ordering and small radial offsets."""
         items = kit.get("items") or []
         if not items:
@@ -1409,36 +1731,49 @@ class WarzoneService:
         base_x = float(point["x"])
         base_y = float(point["y"])
         base_z = float(point["z"])
-        total = max(1, len(ordered_items))
+        total_units = max(1, sum(max(1, int(sub.get("qty") or 1)) for _, sub in ordered_items))
+        unit_seq = 0
 
-        for seq_idx, (_orig_idx, sub) in enumerate(ordered_items):
-            cb_open_loop, _ = rcon_mgr.is_circuit_open()
-            if cb_open_loop:
-                self.logger.warn(f"[WARZONE] Aborting remaining subitems of '{kit.get('name')}' — RCON circuit breaker opened")
-                return False
-
+        for _orig_idx, sub in ordered_items:
             setup = str(sub["setup"]).strip()
             qty = max(1, int(sub.get("qty") or 1))
-            if total == 1:
-                ix, iy = base_x, base_y
-            else:
-                angle = (2.0 * math.pi * seq_idx) / float(total)
-                ix = base_x + 35.0 * math.cos(angle)
-                iy = base_y + 35.0 * math.sin(angle)
+            delay_after = 2.0 if _is_heavy_actor(setup) else 1.0
 
-            cmd = _build_location_spawnitem_cmd(setup, qty, ix, iy, base_z)
-            delay_after = 2.0 if _is_heavy_actor(setup) else 1.2
-            rcon_mgr.enqueue_command(cmd, delay_after=delay_after, priority=10, origin="WARZONE")
+            for _u in range(qty):
+                cb_open_loop, _ = rcon_mgr.is_circuit_open()
+                if cb_open_loop:
+                    self.logger.warn(f"[WARZONE] Aborting remaining subitems of '{kit.get('name')}' — RCON circuit breaker opened")
+                    return False
+
+                if total_units == 1:
+                    ux, uy = base_x, base_y
+                else:
+                    angle = (2.0 * math.pi * unit_seq) / float(total_units)
+                    ux = base_x + 35.0 * math.cos(angle)
+                    uy = base_y + 35.0 * math.sin(angle)
+
+                cmd = _build_location_spawnitem_cmd(
+                    setup,
+                    1,
+                    ux,
+                    uy,
+                    base_z,
+                    executor_steam_id=executor_steam_id,
+                )
+                rcon_mgr.enqueue_command(cmd, delay_after=delay_after, priority=10, origin="WARZONE")
+                unit_seq += 1
 
         # Announce in game chat ONLY — reveal kit + arena, NEVER the specific drop point name!
-        settings = self.get_settings()
-        drop_msg = _format_template(
-            settings["msg_kit_drop"],
-            self._template_vars(arena, {"kit": str(kit.get("name") or f"Kit {kit.get('code', '')}")}),
-        )
-        self._broadcast_ingame(drop_msg, priority=10)
+        # Suppressed for silent initial drops (where msg_start already announces the Warzone opening).
+        if announce:
+            settings = self.get_settings()
+            drop_msg = _format_template(
+                settings["msg_kit_drop"],
+                self._template_vars(arena, {"kit": str(kit.get("name") or f"Kit {kit.get('code', '')}")}),
+            )
+            self._broadcast_ingame(drop_msg, priority=10)
         self.logger.info(
-            f"[WARZONE] Kit '{kit.get('name')}' dropped in '{arena.get('name')}' at point '{point.get('name')}'"
+            f"[WARZONE] Kit '{kit.get('name')}' dropped in '{arena.get('name')}' at point '{point.get('name')}' (executor={executor_steam_id or 'default'}, announce={announce})"
         )
         return True
 
@@ -1503,6 +1838,101 @@ class WarzoneService:
 
         return best
 
+    def _evaluate_active_drops_and_reminder(
+        self,
+        arena: Dict[str, Any],
+        settings: Dict[str, str],
+        now: datetime,
+        players_cache: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Evaluate anti-same-squad drop eligibility, schedule/execute periodic drops, or broadcast open invite."""
+        arena_id = int(arena["arena_id"])
+        players_in_zone, competing_factions = self.count_competing_factions_in_arena(
+            arena,
+            online_players=players_cache,
+        )
+        rules = self.get_drop_rules(arena_id)
+        rule = self.resolve_drop_rule(rules, players_in_zone)
+
+        eligible_for_drops = (
+            competing_factions >= 2
+            and rule is not None
+            and int(rule["drops_count"]) > 0
+            and int(rule["interval_minutes"]) > 0
+        )
+
+        if not eligible_for_drops:
+            if arena.get("next_drop_time") is not None:
+                with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
+                    conn.execute(
+                        "UPDATE warzone_arenas SET next_drop_time = NULL WHERE arena_id = ?",
+                        (arena_id,),
+                    )
+                    conn.commit()
+                arena = self.get_arena(arena_id) or arena
+
+            reminder_cd_min = max(0, int(settings.get("open_reminder_cooldown_minutes") or 0))
+            real_alive = [p for p in self._filter_real_players(players_cache) if not p.get("in_lobby")]
+            if reminder_cd_min > 0 and real_alive:
+                ref_str = arena.get("last_open_reminder_time") or arena.get("last_start_time")
+                try:
+                    ref_dt = datetime.fromisoformat(ref_str) if ref_str else now
+                except Exception:
+                    ref_dt = now
+                if (now - ref_dt).total_seconds() >= (reminder_cd_min * 60.0):
+                    rem_tpl = settings.get(
+                        "msg_open_reminder",
+                        DEFAULT_WARZONE_SETTINGS["msg_open_reminder"],
+                    )
+                    rem_msg = _format_template(rem_tpl, self._template_vars(arena))
+                    if rem_msg:
+                        self._broadcast_ingame(rem_msg, priority=12)
+                    with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
+                        conn.execute(
+                            "UPDATE warzone_arenas SET last_open_reminder_time = ? WHERE arena_id = ?",
+                            (now.isoformat(), arena_id),
+                        )
+                        conn.commit()
+                    arena = self.get_arena(arena_id) or arena
+            return arena
+
+        base_ref_str = arena.get("last_drop_time") or arena.get("last_start_time")
+        try:
+            base_ref_dt = datetime.fromisoformat(base_ref_str) if base_ref_str else now
+        except Exception:
+            base_ref_dt = now
+        target_drop_dt = base_ref_dt + timedelta(minutes=int(rule["interval_minutes"]))
+
+        if now >= target_drop_dt:
+            self._execute_scheduled_drops(
+                arena_id,
+                drops_count=int(rule["drops_count"]),
+                interval_minutes=int(rule["interval_minutes"]),
+                online_players=players_cache,
+            )
+            arena = self.get_arena(arena_id) or arena
+            self._post_or_update_discord_card(arena, status="active", online_players=players_cache, include_image=False)
+            self._last_embed_refresh_ts = time.time()
+            return arena
+
+        need_update = arena.get("next_drop_time") is None
+        if not need_update and arena.get("next_drop_time"):
+            try:
+                cur_nd = datetime.fromisoformat(str(arena["next_drop_time"]))
+                if abs((cur_nd - target_drop_dt).total_seconds()) > 15.0:
+                    need_update = True
+            except Exception:
+                need_update = True
+        if need_update:
+            with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
+                conn.execute(
+                    "UPDATE warzone_arenas SET next_drop_time = ? WHERE arena_id = ?",
+                    (target_drop_dt.isoformat(), arena_id),
+                )
+                conn.commit()
+            arena = self.get_arena(arena_id) or arena
+        return arena
+
     def _scheduler_loop(self) -> None:
         self.logger.info("[WARZONE] Scheduler loop running...")
         while self._running:
@@ -1532,21 +1962,25 @@ class WarzoneService:
                         players_cache: Optional[List[Dict[str, Any]]] = None
                         if int(arena.get("pending_initial_drops") or 0) == 1:
                             players_cache = self.get_online_players_live()
-                            if any(not p.get("in_lobby") for p in players_cache):
-                                self._execute_initial_drops(arena_id)
+                            if any(not p.get("in_lobby") for p in self._filter_real_players(players_cache)):
+                                self._execute_initial_drops(arena_id, online_players=players_cache)
                                 arena = self.get_arena(arena_id) or arena
 
                         next_drop_str = arena.get("next_drop_time")
-                        if next_drop_str and int(arena.get("pending_initial_drops") or 0) == 0:
-                            next_drop_dt = datetime.fromisoformat(next_drop_str)
-                            if now >= next_drop_dt:
-                                if players_cache is None:
-                                    players_cache = self.get_online_players_live()
-                                if any(not p.get("in_lobby") for p in players_cache):
-                                    self._execute_single_random_drop(arena_id)
-                                    arena = self.get_arena(arena_id) or arena
-                                    self._post_or_update_discord_card(arena, status="active", online_players=players_cache, include_image=False)
-                                    self._last_embed_refresh_ts = time.time()
+                        due_by_time = False
+                        if next_drop_str:
+                            try:
+                                due_by_time = now >= datetime.fromisoformat(next_drop_str)
+                            except Exception:
+                                due_by_time = False
+
+                        if int(arena.get("pending_initial_drops") or 0) == 0 and (
+                            due_by_time or (time.time() - self._last_drop_check_ts) >= 30.0
+                        ):
+                            if players_cache is None:
+                                players_cache = self.get_online_players_live()
+                            self._last_drop_check_ts = time.time()
+                            arena = self._evaluate_active_drops_and_reminder(arena, settings, now, players_cache)
 
                         # Refresh live player count in Discord card ~every 45s
                         if (time.time() - self._last_embed_refresh_ts) >= 45.0:
@@ -1703,7 +2137,7 @@ class WarzoneService:
             self.logger.warn(f"[WARZONE] Arena '{arena['name']}' has no taxi points configured.")
             return {"success": False, "reason": "NO_TAXI_POINTS"}
 
-        online_players = self.get_online_players_live()
+        online_players = self._filter_real_players(self.get_online_players_live())
         other_coords: List[Tuple[float, float]] = []
         for p in online_players:
             sid = str(p.get("steam_id") or "")

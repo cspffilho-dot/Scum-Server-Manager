@@ -1691,6 +1691,27 @@ class ServerManager:
                     f"[FAIL-OPEN] SCUM.db ainda bloqueado mas prosseguindo com start para não deixar servidor offline: {e}"
                 )
 
+            # Garantir limpeza de WAL/SHM residuais após saída tardia do processo e jobs offline
+            try:
+                if os.path.exists(f"{scum_db_path}-wal") or os.path.exists(f"{scum_db_path}-shm"):
+                    from utils.scum_db_cleanup import cleanup_scum_db_wal_files
+
+                    self.logger.info(
+                        "[SCUM_DB] Limpando arquivos WAL/SHM residuais antes das validações de start..."
+                    )
+                    cleanup_scum_db_wal_files(
+                        self,
+                        scum_db_path,
+                        self.logger,
+                        wait_after_stop=0,
+                        wait_after_close=1.5,
+                        restart_cycle_id=restart_cycle_id,
+                    )
+            except Exception as cleanup_pre_e:
+                self.logger.warn(
+                    f"[SCUM_DB] Falha na limpeza pré-start de WAL/SHM: {cleanup_pre_e}"
+                )
+
             # Sistema de retry: tentar iniciar até conseguir (máximo 5 tentativas)
             max_retries = 5
             retry_count = 0
@@ -1721,9 +1742,24 @@ class ServerManager:
                     error_msg = f"Validação de segurança falhou (tentativa {retry_count}): {validation_msg}"
                     self.logger.warn(error_msg)
 
-                    # Se é erro crítico (arquivos WAL/SHM ou serviço rodando), tentar corrigir
+                    # Se é erro crítico (arquivos WAL/SHM), tentar checkpoint e limpeza antes de revalidar
                     if "WAL" in validation_msg or "SHM" in validation_msg:
-                        # Tentar limpar novamente
+                        try:
+                            from utils.scum_db_cleanup import cleanup_scum_db_wal_files
+
+                            cleanup_scum_db_wal_files(
+                                self,
+                                scum_db_path,
+                                self.logger,
+                                wait_after_stop=0,
+                                wait_after_close=1.0,
+                                restart_cycle_id=restart_cycle_id,
+                            )
+                        except Exception as clean_e:
+                            self.logger.warn(
+                                f"[SCUM_DB] Checkpoint/cleanup durante validação falhou: {clean_e}"
+                            )
+
                         wal_path = f"{scum_db_path}-wal"
                         shm_path = f"{scum_db_path}-shm"
                         try:
@@ -1733,8 +1769,12 @@ class ServerManager:
                             if os.path.exists(shm_path):
                                 os.remove(shm_path)
                                 self.logger.info(f"Arquivo SHM removido: {shm_path}")
-                            time.sleep(2)
-                            continue  # Tentar novamente
+                            time.sleep(1)
+                            validation_success, validation_msg = self._validate_before_start(
+                                scum_db_path
+                            )
+                            if not validation_success:
+                                error_msg = f"Validação de segurança falhou (tentativa {retry_count}): {validation_msg}"
                         except Exception as e:
                             self.logger.error(f"Erro ao remover arquivos WAL/SHM: {e}")
                             if retry_count < max_retries:
@@ -1742,11 +1782,14 @@ class ServerManager:
                                 continue
 
                             # FAIL-OPEN (última tentativa): se o restart estiver travado somente por WAL/SHM
-                            # em uso (WinError 32), prosseguir para o start mesmo assim.
+                            # em uso (WinError 32 / PermissionError), prosseguir para o start mesmo assim.
                             try:
-                                is_winerror_32 = getattr(e, "winerror", None) == 32
+                                is_winerror_32 = (
+                                    getattr(e, "winerror", None) == 32
+                                    or isinstance(e, PermissionError)
+                                )
                             except Exception:
-                                is_winerror_32 = False
+                                is_winerror_32 = isinstance(e, PermissionError)
 
                             if is_winerror_32:
                                 self.logger.warn(
@@ -1755,10 +1798,8 @@ class ServerManager:
                                 )
                                 validation_success = True
                                 validation_msg = "fail-open: wal_shm_in_use_winerror_32"
-                            else:
-                                # manter fluxo normal de validação
-                                pass
 
+                if not validation_success:
                     # Se serviço ainda está rodando, aguardar mais
                     if (
                         "rodando" in validation_msg.lower()

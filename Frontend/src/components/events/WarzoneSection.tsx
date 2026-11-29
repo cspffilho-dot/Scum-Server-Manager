@@ -19,6 +19,7 @@ import {
   Coins,
   Clock,
   Calendar,
+  Users,
 } from 'lucide-react';
 import { alert } from '@/lib/alert';
 import { getShopAdminKits, type ShopAdminKit } from '@/services/shopAdmin';
@@ -34,11 +35,13 @@ import {
   syncWarzoneTaxiPoints,
   syncWarzoneDropPoints,
   syncWarzoneArenaKits,
+  syncWarzoneDropRules,
   getWarzoneSettings,
   updateWarzoneSettings,
   resetWarzoneSettings,
   type WarzoneArena,
   type WarzoneArenaDetails,
+  type WarzoneDropRule,
   type WarzonePoint,
   type WarzoneSettings,
 } from '@/services/warzone';
@@ -127,6 +130,12 @@ const MESSAGE_TEMPLATE_FIELDS: Array<{
     placeholders: ['{kit}', '{arena}', '{sector}', '{end_time}'],
   },
   {
+    key: 'msg_open_reminder',
+    labelKey: 'tools.warzone.msgOpenReminder',
+    defaultLabel: 'Open Warzone Invite (0/1 player or same squad)',
+    placeholders: ['{arena}', '{sector}', '{end_time}', '{cooldown}', '{taxi_cost}'],
+  },
+  {
     key: 'msg_end',
     labelKey: 'tools.warzone.msgEnd',
     defaultLabel: 'Warzone Ended (in-game)',
@@ -206,6 +215,13 @@ const DISCORD_LANGUAGE_OPTIONS = [
   { value: 'zh-CN', label: '简体中文 (zh-CN)' },
 ];
 
+const DEFAULT_DROP_RULES: WarzoneDropRule[] = [
+  { min_players: 1, drops_count: 0, interval_minutes: 0 },
+  { min_players: 2, drops_count: 1, interval_minutes: 10 },
+  { min_players: 3, drops_count: 1, interval_minutes: 5 },
+  { min_players: 4, drops_count: 2, interval_minutes: 7 },
+];
+
 export function WarzoneSection() {
   const { t } = useTranslation();
 
@@ -263,10 +279,11 @@ export function WarzoneSection() {
   const [editDeathPenalty, setEditDeathPenalty] = useState(100);
 
   // Selected arena sub-tabs & in-memory edits
-  const [activeSubTab, setActiveSubTab] = useState<'taxi' | 'drops' | 'kits'>('taxi');
+  const [activeSubTab, setActiveSubTab] = useState<'taxi' | 'drops' | 'kits' | 'rules'>('taxi');
   const [editableTaxiPoints, setEditableTaxiPoints] = useState<WarzonePoint[]>([]);
   const [editableDropPoints, setEditableDropPoints] = useState<WarzonePoint[]>([]);
   const [editableKitIds, setEditableKitIds] = useState<string[]>([]);
+  const [editableDropRules, setEditableDropRules] = useState<WarzoneDropRule[]>([]);
   const [savingSubItems, setSavingSubItems] = useState(false);
 
   const [newTaxiName, setNewTaxiName] = useState('');
@@ -308,6 +325,7 @@ export function WarzoneSection() {
         setEditableTaxiPoints(res.data.taxi_points || []);
         setEditableDropPoints(res.data.drop_points || []);
         setEditableKitIds(res.data.kit_ids || []);
+        setEditableDropRules((res.data.drop_rules || []).map((r) => ({ ...r })));
       }
     } catch (e) {
       console.error('[WarzoneSection] Failed to load arena details:', e);
@@ -328,6 +346,7 @@ export function WarzoneSection() {
       setEditableTaxiPoints([]);
       setEditableDropPoints([]);
       setEditableKitIds([]);
+      setEditableDropRules([]);
     }
   }, [selectedArenaId]);
 
@@ -381,8 +400,33 @@ export function WarzoneSection() {
     for (const k of editableKitIds) {
       if (!setDb.has(k)) return true;
     }
+
+    const normRules = (list: WarzoneDropRule[]) =>
+      [...list]
+        .map((r) => {
+          const drops = Math.max(0, Number(r.drops_count) || 0);
+          return {
+            min_players: Math.max(1, Number(r.min_players) || 1),
+            drops_count: drops,
+            interval_minutes: drops === 0 ? 0 : Math.max(1, Number(r.interval_minutes) || 1),
+          };
+        })
+        .sort((a, b) => a.min_players - b.min_players);
+
+    const edRules = normRules(editableDropRules);
+    const dbRules = normRules(selectedDetails.drop_rules || []);
+    if (edRules.length !== dbRules.length) return true;
+    for (let i = 0; i < edRules.length; i++) {
+      if (
+        edRules[i].min_players !== dbRules[i].min_players ||
+        edRules[i].drops_count !== dbRules[i].drops_count ||
+        edRules[i].interval_minutes !== dbRules[i].interval_minutes
+      ) {
+        return true;
+      }
+    }
     return false;
-  }, [selectedDetails, editableTaxiPoints, editableDropPoints, editableKitIds]);
+  }, [selectedDetails, editableTaxiPoints, editableDropPoints, editableKitIds, editableDropRules]);
 
   const formatValidationMessage = (errors: string[]): string => {
     return errors
@@ -773,11 +817,89 @@ export function WarzoneSection() {
     );
   };
 
+  const handleAddDropRule = () => {
+    const maxPlayers = editableDropRules.reduce((m, r) => Math.max(m, Number(r.min_players) || 0), 0);
+    setEditableDropRules((prev) => [
+      ...prev,
+      {
+        rule_id: -Date.now() - Math.floor(Math.random() * 1000),
+        min_players: maxPlayers + 1,
+        drops_count: 1,
+        interval_minutes: 10,
+      },
+    ]);
+  };
+
+  const handleRestoreDefaultDropRules = () => {
+    const base = Date.now();
+    setEditableDropRules(
+      DEFAULT_DROP_RULES.map((r, idx) => ({
+        ...r,
+        rule_id: -(base + idx + 1),
+      }))
+    );
+  };
+
+  const handleUpdateDropRuleField = (
+    index: number,
+    field: 'min_players' | 'drops_count' | 'interval_minutes',
+    rawVal: number
+  ) => {
+    setEditableDropRules((prev) =>
+      prev.map((rule, idx) => {
+        if (idx !== index) return rule;
+        if (field === 'min_players') {
+          return { ...rule, min_players: Math.max(1, Number(rawVal) || 1) };
+        }
+        if (field === 'drops_count') {
+          const nextDrops = Math.max(0, Number(rawVal) || 0);
+          return {
+            ...rule,
+            drops_count: nextDrops,
+            interval_minutes: nextDrops === 0 ? 0 : Math.max(1, Number(rule.interval_minutes) || 10),
+          };
+        }
+        return {
+          ...rule,
+          interval_minutes: rule.drops_count === 0 ? 0 : Math.max(1, Number(rawVal) || 1),
+        };
+      })
+    );
+  };
+
   const handleSaveSubItems = async () => {
     if (!selectedArenaId) return;
+    const seenPlayers = new Set<number>();
+    for (const rule of editableDropRules) {
+      const mp = Math.max(1, Number(rule.min_players) || 1);
+      if (seenPlayers.has(mp)) {
+        await alert({
+          icon: 'warning',
+          title: t('tools.warzone.errorTitle', { defaultValue: 'Error' }),
+          text: t('tools.warzone.duplicateRulePlayersError', {
+            players: mp,
+            defaultValue: `Duplicate player count (${mp}) in Drop Rules. Each rule must have a unique minimum player count.`,
+          }),
+        });
+        return;
+      }
+      seenPlayers.add(mp);
+    }
+
+    const normalizedRules = [...editableDropRules]
+      .map((r) => {
+        const drops = Math.max(0, Number(r.drops_count) || 0);
+        return {
+          min_players: Math.max(1, Number(r.min_players) || 1),
+          drops_count: drops,
+          interval_minutes: drops === 0 ? 0 : Math.max(1, Number(r.interval_minutes) || 10),
+        };
+      })
+      .sort((a, b) => a.min_players - b.min_players);
+
     setSavingSubItems(true);
     try {
-      const [r1, r2, r3] = await Promise.all([
+      const [r1, r2, r3, r4] = await Promise.all([
         syncWarzoneTaxiPoints(
           selectedArenaId,
           editableTaxiPoints.map((p) => ({ name: p.name, x: p.x, y: p.y, z: p.z }))
@@ -787,8 +909,9 @@ export function WarzoneSection() {
           editableDropPoints.map((p) => ({ name: p.name, x: p.x, y: p.y, z: p.z }))
         ),
         syncWarzoneArenaKits(selectedArenaId, editableKitIds),
+        syncWarzoneDropRules(selectedArenaId, normalizedRules),
       ]);
-      if (!r1.success || !r2.success || !r3.success) {
+      if (!r1.success || !r2.success || !r3.success || !r4.success) {
         throw new Error('Failed to sync Warzone configuration');
       }
       await loadAll();
@@ -968,7 +1091,7 @@ export function WarzoneSection() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               <div className="space-y-1">
                 <label className="text-[10px] uppercase text-white/50 block">
                   {t('tools.warzone.discordEmbedLang', { defaultValue: 'Discord Card Language' })}
@@ -1031,6 +1154,22 @@ export function WarzoneSection() {
                   value={settings.pre_warning_minutes}
                   onChange={(e) =>
                     setSettings({ ...settings, pre_warning_minutes: e.target.value })
+                  }
+                  className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e13] border border-white/10 text-white text-xs font-mono"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <label className="text-[10px] uppercase text-white/50 block">
+                  {t('tools.warzone.openReminderCooldown', { defaultValue: 'Open Invite Cooldown (min, 0=off)' })}
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={180}
+                  value={settings.open_reminder_cooldown_minutes ?? '10'}
+                  onChange={(e) =>
+                    setSettings({ ...settings, open_reminder_cooldown_minutes: e.target.value })
                   }
                   className="w-full px-2.5 py-1.5 rounded-lg bg-[#0b0e13] border border-white/10 text-white text-xs font-mono"
                 />
@@ -1908,6 +2047,20 @@ export function WarzoneSection() {
                       {t('tools.warzone.tabKits', { defaultValue: 'Kits' })} ({editableKitIds.length})
                     </span>
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveSubTab('rules')}
+                    className={`flex items-center gap-1 px-2.5 py-1 rounded text-xs font-semibold transition-colors ${
+                      activeSubTab === 'rules'
+                        ? 'bg-scum-orange text-white'
+                        : 'text-white/60 hover:text-white'
+                    }`}
+                  >
+                    <Users size={12} />
+                    <span>
+                      {t('tools.warzone.tabDropRules', { defaultValue: 'Drop Rules' })} ({editableDropRules.length})
+                    </span>
+                  </button>
                 </div>
               </div>
 
@@ -2051,7 +2204,7 @@ export function WarzoneSection() {
                     )}
                   </div>
                 </div>
-              ) : (
+              ) : activeSubTab === 'kits' ? (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="text-xs text-white/60">
@@ -2133,6 +2286,110 @@ export function WarzoneSection() {
                               </div>
                             </div>
                           </label>
+                        );
+                      })
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/25 text-xs text-blue-200/90">
+                    {t('tools.warzone.dropRulesHelp', {
+                      defaultValue:
+                        'Configure how many drops spawn and how often based on the number of players inside the Warzone area. Periodic drops require at least 2 competing squads or solo players (players from the same squad alone keep only the initial loot); all drops pass 1-by-1 through the global RCON queue.',
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAddDropRule}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-scum-orange/20 border border-scum-orange/45 text-scum-orange hover:bg-scum-orange/30 text-xs font-semibold transition-colors"
+                    >
+                      <Plus size={14} />
+                      <span>{t('tools.warzone.addRuleBtn', { defaultValue: 'Add Rule' })}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleRestoreDefaultDropRules}
+                      className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 border border-white/10 text-white/70 hover:text-white hover:bg-white/10 text-xs transition-colors"
+                    >
+                      <RotateCcw size={13} />
+                      <span>{t('tools.warzone.restoreDefaultRulesBtn', { defaultValue: 'Restore Defaults' })}</span>
+                    </button>
+                  </div>
+
+                  <div className="space-y-2 max-h-[290px] overflow-y-auto pr-1">
+                    {editableDropRules.length === 0 ? (
+                      <div className="text-xs text-white/40 text-center py-6 font-mono border border-dashed border-white/10 rounded-lg">
+                        {t('tools.warzone.noDropRules', {
+                          defaultValue: 'No drop rules configured — periodic drops will not spawn.',
+                        })}
+                      </div>
+                    ) : (
+                      editableDropRules.map((rule, idx) => {
+                        const isInitialOnly = Number(rule.drops_count) === 0;
+                        return (
+                          <div
+                            key={rule.rule_id ?? `rule-${idx}`}
+                            className="grid grid-cols-12 items-end gap-2 p-2.5 rounded-lg bg-[#0b0e13]/60 border border-white/10 text-xs"
+                          >
+                            <div className="col-span-4">
+                              <label className="text-[10px] uppercase text-white/45 block mb-1 truncate">
+                                {t('tools.warzone.ruleMinPlayers', { defaultValue: 'Min Players in Zone' })}
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                value={rule.min_players}
+                                onChange={(e) => handleUpdateDropRuleField(idx, 'min_players', Number(e.target.value))}
+                                className="w-full px-2.5 py-1.5 rounded bg-white/5 border border-white/10 text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-scum-orange"
+                              />
+                            </div>
+                            <div className="col-span-3">
+                              <label className="text-[10px] uppercase text-white/45 block mb-1 truncate">
+                                {t('tools.warzone.ruleDropsCount', { defaultValue: 'Drops' })}
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={rule.drops_count}
+                                onChange={(e) => handleUpdateDropRuleField(idx, 'drops_count', Number(e.target.value))}
+                                className="w-full px-2.5 py-1.5 rounded bg-white/5 border border-white/10 text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-scum-orange"
+                              />
+                            </div>
+                            <div className="col-span-4">
+                              <label className="text-[10px] uppercase text-white/45 block mb-1 truncate">
+                                {t('tools.warzone.ruleIntervalMin', { defaultValue: 'Interval (min)' })}
+                              </label>
+                              {isInitialOnly ? (
+                                <div className="px-2 py-1.5 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-semibold text-center truncate">
+                                  {t('tools.warzone.ruleInitialOnlyBadge', { defaultValue: 'Initial loot only' })}
+                                </div>
+                              ) : (
+                                <input
+                                  type="number"
+                                  min={1}
+                                  value={rule.interval_minutes}
+                                  onChange={(e) =>
+                                    handleUpdateDropRuleField(idx, 'interval_minutes', Number(e.target.value))
+                                  }
+                                  className="w-full px-2.5 py-1.5 rounded bg-white/5 border border-white/10 text-white font-mono text-xs focus:outline-none focus:ring-1 focus:ring-scum-orange"
+                                />
+                              )}
+                            </div>
+                            <div className="col-span-1 flex justify-end pb-1">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditableDropRules((prev) => prev.filter((_, itemIdx) => itemIdx !== idx))
+                                }
+                                className="p-1.5 text-white/40 hover:text-red-400 transition-colors"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            </div>
+                          </div>
                         );
                       })
                     )}

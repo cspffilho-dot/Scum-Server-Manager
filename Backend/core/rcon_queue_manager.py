@@ -27,6 +27,8 @@ class RconQueueItem:
 class RconQueueManager:
     _instance: Optional['RconQueueManager'] = None
     _lock = threading.Lock()
+    MIN_SPAWN_INTERVAL_SEC: float = 1.0
+    HEAVY_SPAWN_INTERVAL_SEC: float = 2.0
 
     @classmethod
     def get_instance(cls, config_path: str = "data/config.json", logger: Optional[Any] = None) -> 'RconQueueManager':
@@ -45,6 +47,33 @@ class RconQueueManager:
         self._client_lock = threading.Lock()
         self._circuit_open_until: float = 0.0
         self._consecutive_tick_failures: int = 0
+        self._last_spawn_monotonic: float = 0.0
+        self._last_spawn_required_gap: float = 0.0
+
+    @staticmethod
+    def _is_spawn_command(command: str) -> bool:
+        """Retorna True se o comando acionar spawnitem ou spawnvehicle (com ou sem 'as <steamid>')."""
+        cmd_lower = command.strip().lstrip("#").strip().lower()
+        return (
+            cmd_lower.startswith(("spawnitem", "spawnvehicle"))
+            or " spawnitem " in cmd_lower
+            or " spawnvehicle " in cmd_lower
+            or " #spawnitem " in cmd_lower
+            or " #spawnvehicle " in cmd_lower
+            or cmd_lower.endswith((" spawnitem", " spawnvehicle"))
+        )
+
+    @staticmethod
+    def _is_heavy_spawn_command(command: str) -> bool:
+        """Identifica spawns de veículos ou armas que exigem maior respiro da Game Thread."""
+        cmd_lower = command.strip().lower()
+        if "spawnvehicle" in cmd_lower:
+            return True
+        for raw_tok in cmd_lower.split():
+            tok = raw_tok.strip("\"'")
+            if tok.startswith(("weapon_", "bpc_", "bp_")):
+                return True
+        return False
 
     def is_circuit_open(self) -> Tuple[bool, float]:
         """Verifica se o disjuntor (circuit breaker) anti-crash do RCON está aberto."""
@@ -152,18 +181,31 @@ class RconQueueManager:
                 cmd_lower = item.command.strip().lower()
                 is_lp = cmd_lower == "listplayers"
                 cb_open, cb_rem = self.is_circuit_open()
-                is_spawn = (
-                    cmd_lower.startswith(("spawnitem", "spawnvehicle"))
-                    or " spawnitem " in cmd_lower
-                    or " spawnvehicle " in cmd_lower
-                    or cmd_lower.endswith((" spawnitem", " spawnvehicle"))
-                )
+                is_spawn = self._is_spawn_command(item.command)
                 if cb_open and is_spawn:
                     skip_delay = True
                     item.future.set_result(
                         f"erro: circuit_breaker_open ({cb_rem:.1f}s restantes - protegendo tick do servidor)"
                     )
                     continue
+
+                if is_spawn and not cb_open and self._last_spawn_monotonic > 0.0:
+                    wait_needed = self._last_spawn_required_gap - (time.monotonic() - self._last_spawn_monotonic)
+                    if wait_needed > 0:
+                        deadline = time.monotonic() + wait_needed
+                        while self._running and time.monotonic() < deadline:
+                            time.sleep(min(0.1, max(0.0, deadline - time.monotonic())))
+                        if not self._running:
+                            skip_delay = True
+                            item.future.cancel()
+                            continue
+                        cb_open, cb_rem = self.is_circuit_open()
+                        if cb_open:
+                            skip_delay = True
+                            item.future.set_result(
+                                f"erro: circuit_breaker_open ({cb_rem:.1f}s restantes - protegendo tick do servidor)"
+                            )
+                            continue
 
                 with self._client_lock:
                     if not self._rcon_client:
@@ -177,6 +219,15 @@ class RconQueueManager:
                         self._rcon_client.connect()
                     
                     response = self._rcon_client.send_command(item.command, delay_after=0.0, origin=item.origin)
+
+                if is_spawn:
+                    self._last_spawn_monotonic = time.monotonic()
+                    min_gap = (
+                        self.HEAVY_SPAWN_INTERVAL_SEC
+                        if self._is_heavy_spawn_command(item.command)
+                        else self.MIN_SPAWN_INTERVAL_SEC
+                    )
+                    self._last_spawn_required_gap = max(min_gap, float(item.delay_after or 0.0))
 
                 # Verificar se o tick do servidor congelou
                 tick_frozen = (

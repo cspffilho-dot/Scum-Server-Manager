@@ -1057,14 +1057,14 @@ def init_components(allow_gui_call=False):
                 "reinicialização" in message.lower() or "restart" in message.lower()
             ):
                 event = "restart_warning"  # Fallback para mensagens antigas
-            elif "reinicialização agendada" in message.lower():
-                event = "restart_scheduled"
-            elif "reinicialização iniciada" in message.lower():
-                event = "restart_started"
-            elif "reinicialização concluída" in message.lower():
-                event = "restart_completed"
             elif "falha na reinicialização" in message.lower():
                 event = "restart_failed"
+            elif "reinicialização concluída" in message.lower():
+                event = "restart_completed"
+            elif "reinicialização iniciada" in message.lower():
+                event = "restart_started"
+            elif "reinicialização agendada" in message.lower():
+                event = "restart_scheduled"
             else:
                 event = "restart_scheduled"  # Default
 
@@ -1122,8 +1122,8 @@ def init_components(allow_gui_call=False):
             # REMOVIDO: restart_notifications_created para evitar duplicação
             # (as notificações Discord são enviadas pelo RestartScheduler)
             if event == "restart_notifications_cleared":
-                discord_webhook.send_scheduler_notification(
-                    "restart_completed", data or {}
+                logger.debug(
+                    "Notificações de restart limpas antes da reinicialização (sem envio prematuro de restart_completed)."
                 )
             elif event == "custom_notification_sent":
                 discord_webhook.send_webhook(

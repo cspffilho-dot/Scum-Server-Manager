@@ -217,6 +217,27 @@ def sync_warzone_arena_kits(arena_id: int):
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+@warzone_bp.route("/api/warzone/arenas/<int:arena_id>/drop-rules/sync", methods=["PUT"])
+@require_auth
+@require_admin
+def sync_warzone_drop_rules(arena_id: int):
+    services = get_services()
+    try:
+        data = request.get_json() or {}
+        rules = data.get("rules", [])
+        wz = _get_warzone_service()
+        if not wz.get_arena(arena_id):
+            return jsonify({"success": False, "error": "ARENA_NOT_FOUND"}), 404
+        saved = wz.sync_drop_rules(arena_id, rules)
+        return jsonify({"success": True, "data": saved})
+    except ValueError as ve:
+        return jsonify({"success": False, "error": str(ve)}), 400
+    except Exception as e:
+        if getattr(services, "logger", None):
+            services.logger.error(f"[WARZONE] Error syncing drop rules for arena {arena_id}: {e}")
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
 @warzone_bp.route("/api/warzone/settings", methods=["GET"])
 @require_auth
 def get_warzone_settings():

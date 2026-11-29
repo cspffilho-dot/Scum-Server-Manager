@@ -208,7 +208,11 @@ class DiscordWebhook:
                     fields.append({"name": "PID", "value": str(pid), "inline": True})
 
                 uptime = data.get("uptime")
-                if uptime is not None:
+                if (
+                    event_norm != "server_started"
+                    and uptime is not None
+                    and str(uptime).strip() not in ("", "0")
+                ):
                     fields.append(
                         {
                             "name": "Uptime",

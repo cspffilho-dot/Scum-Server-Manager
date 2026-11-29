@@ -72,6 +72,10 @@ def is_rcon_error_response(response: Optional[str], allow_empty: bool = False) -
         "server still starting",
         "unknown command",
         "failed to",
+        "not authorized",
+        "unauthorized",
+        "nao autorizado",
+        "permission denied",
     )
     return any(marker in lower for marker in error_markers)
 
