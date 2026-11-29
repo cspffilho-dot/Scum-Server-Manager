@@ -46,7 +46,7 @@ DEFAULT_WARZONE_SETTINGS: Dict[str, str] = {
     "pre_warning_minutes": "30",
     "taxi_min_distance_m": "80",
     "discord_embed_language": "en",
-    "msg_pre_warning": "[WARZONE] {arena} ({sector}) starts in {minutes} min! Everyone can join. Discord-registered players can use /warzone for a free taxi.",
+    "msg_pre_warning": "[WARZONE] {arena} ({sector}) starts in {minutes} min! Everyone can join. Discord-registered players can use /warzone in local chat for a taxi.",
     "msg_start": "[WARZONE] {arena} ({sector}) is NOW ACTIVE until {end_time}! Kill: +{kill_bonus} | Death: -{death_penalty}. Everyone can join; registered players can use /warzone (cooldown: {cooldown} min).",
     "msg_kit_drop": "[WARZONE] {kit} dropped in {arena}! Active until {end_time} - Discord-registered players can use /warzone.",
     "msg_end": "[WARZONE] {arena} has ended! Thanks for fighting.",
@@ -55,6 +55,7 @@ DEFAULT_WARZONE_SETTINGS: Dict[str, str] = {
     "msg_taxi_cooldown": "[WARZONE] Cooldown active. Please wait {time_left} before using /warzone again.",
     "msg_taxi_jailed": "[WARZONE] You cannot use /warzone while jailed!",
     "msg_taxi_lobby": "[WARZONE] Please spawn into the world before using /warzone.",
+    "msg_taxi_insufficient_funds": "[WARZONE] You need {taxi_cost} coins to use /warzone taxi (your balance: {balance} coins).",
     "msg_taxi_success": "[WARZONE] Teleported to {arena}! Good luck!",
     "msg_kill_bonus": "[WARZONE] +{kill_bonus} coins earned for eliminating {victim} in {arena}!",
     "msg_death_penalty": "[WARZONE] -{death_penalty} coins lost for dying in {arena}.",
@@ -64,13 +65,16 @@ DEFAULT_WARZONE_SETTINGS: Dict[str, str] = {
 _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     "en": {
         "active_title": "⚔️ WARZONE ACTIVE — {arena}",
-        "active_desc": "The Warzone arena is live! Anyone can join. Discord-registered players can use `/warzone` in global chat for a free random taxi.",
+        "active_desc": "The Warzone arena is live! Anyone can join. Discord-registered players can use `/warzone` in local chat for a free random taxi.",
+        "active_desc_paid": "The Warzone arena is live! Anyone can join. Discord-registered players can use `/warzone` in local chat for a random taxi ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE ENDED — {arena}",
         "ended_desc": "This Warzone session has finished.",
         "location": "Location & Sector",
         "ends_at": "Ends At",
         "players_in_zone": "Players in Zone",
         "rewards": "Kill / Death Rewards",
+        "taxi_cost": "Taxi Cost",
+        "taxi_free": "Free",
         "next_drop": "Next Kit Drop",
         "pending_drop": "Waiting for players / Soon",
         "status": "Status",
@@ -81,13 +85,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "pt-BR": {
         "active_title": "⚔️ WARZONE ATIVA — {arena}",
-        "active_desc": "A arena Warzone está aberta! Todos podem participar. Jogadores registrados no Discord podem usar `/warzone` no chat global para táxi gratuito.",
+        "active_desc": "A arena Warzone está aberta! Todos podem participar. Jogadores registrados no Discord podem usar `/warzone` no chat local para táxi gratuito.",
+        "active_desc_paid": "A arena Warzone está aberta! Todos podem participar. Jogadores registrados no Discord podem usar `/warzone` no chat local para solicitar táxi ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE ENCERRADA — {arena}",
         "ended_desc": "Esta edição da Warzone foi encerrada.",
         "location": "Área & Setor",
         "ends_at": "Horário de Término",
         "players_in_zone": "Players na Área",
         "rewards": "Bônus Kill / Perda Morte",
+        "taxi_cost": "Valor do Táxi",
+        "taxi_free": "Grátis",
         "next_drop": "Próximo Kit",
         "pending_drop": "Aguardando jogadores / Em breve",
         "status": "Status",
@@ -98,13 +105,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "es": {
         "active_title": "⚔️ WARZONE ACTIVA — {arena}",
-        "active_desc": "¡La arena Warzone está activa! Todos pueden participar. Jugadores registrados en Discord pueden usar `/warzone` en el chat global para taxi gratuito.",
+        "active_desc": "¡La arena Warzone está activa! Todos pueden participar. Jugadores registrados en Discord pueden usar `/warzone` en el chat local para taxi gratuito.",
+        "active_desc_paid": "¡La arena Warzone está activa! Todos pueden participar. Jugadores registrados en Discord pueden usar `/warzone` en el chat local para solicitar taxi ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE FINALIZADA — {arena}",
         "ended_desc": "Esta sesión de Warzone ha terminado.",
         "location": "Área y Sector",
         "ends_at": "Hora de Fin",
         "players_in_zone": "Jugadores en la Zona",
         "rewards": "Bono Kill / Pérdida Muerte",
+        "taxi_cost": "Costo de Taxi",
+        "taxi_free": "Gratis",
         "next_drop": "Próximo Kit",
         "pending_drop": "Esperando jugadores / Pronto",
         "status": "Estado",
@@ -115,13 +125,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "fr": {
         "active_title": "⚔️ WARZONE ACTIVE — {arena}",
-        "active_desc": "L'arène Warzone est active ! Tout le monde peut participer. Les joueurs liés à Discord peuvent utiliser `/warzone` pour un taxi gratuit.",
+        "active_desc": "L'arène Warzone est active ! Tout le monde peut participer. Les joueurs liés à Discord peuvent utiliser `/warzone` dans le chat local pour un taxi gratuit.",
+        "active_desc_paid": "L'arène Warzone est active ! Tout le monde peut participer. Les joueurs liés à Discord peuvent utiliser `/warzone` dans le chat local pour un taxi ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE TERMINÉE — {arena}",
         "ended_desc": "Cette session Warzone est terminée.",
         "location": "Zone & Secteur",
         "ends_at": "Fin prévue",
         "players_in_zone": "Joueurs dans la zone",
         "rewards": "Bonus Kill / Perte Mort",
+        "taxi_cost": "Coût du Taxi",
+        "taxi_free": "Gratuit",
         "next_drop": "Prochain Kit",
         "pending_drop": "En attente de joueurs / Bientôt",
         "status": "Statut",
@@ -132,13 +145,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "de": {
         "active_title": "⚔️ WARZONE AKTIV — {arena}",
-        "active_desc": "Die Warzone-Arena ist aktiv! Jeder kann teilnehmen. Discord-registrierte Spieler können `/warzone` für ein kostenloses Taxi nutzen.",
+        "active_desc": "Die Warzone-Arena ist aktiv! Jeder kann teilnehmen. Discord-registrierte Spieler können `/warzone` im lokalen Chat für ein kostenloses Taxi nutzen.",
+        "active_desc_paid": "Die Warzone-Arena ist aktiv! Jeder kann teilnehmen. Discord-registrierte Spieler können `/warzone` im lokalen Chat für ein Taxi nutzen ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE BEENDET — {arena}",
         "ended_desc": "Diese Warzone-Runde ist beendet.",
         "location": "Gebiet & Sektor",
         "ends_at": "Endzeit",
         "players_in_zone": "Spieler in der Zone",
         "rewards": "Kill-Bonus / Todesverlust",
+        "taxi_cost": "Taxi-Kosten",
+        "taxi_free": "Kostenlos",
         "next_drop": "Nächstes Kit",
         "pending_drop": "Warten auf Spieler / Bald",
         "status": "Status",
@@ -149,13 +165,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "ar": {
         "active_title": "⚔️ منطقة الحرب نشطة — {arena}",
-        "active_desc": "ساحة Warzone نشطة الآن! يمكن للجميع المشاركة. يمكن للاعبين المسجلين في Discord استخدام `/warzone` للانتقال مجانًا.",
+        "active_desc": "ساحة Warzone نشطة الآن! يمكن للجميع المشاركة. يمكن للاعبين المسجلين في Discord استخدام `/warzone` في الدردشة المحلية للانتقال مجانًا.",
+        "active_desc_paid": "ساحة Warzone نشطة الآن! يمكن للجميع المشاركة. يمكن للاعبين المسجلين في Discord استخدام `/warzone` في الدردشة المحلية لطلب التاكسي ({taxi_cost} coins).",
         "ended_title": "🏁 انتهت منطقة الحرب — {arena}",
         "ended_desc": "انتهت جولة Warzone هذه.",
         "location": "المنطقة والقطاع",
         "ends_at": "وقت الانتهاء",
         "players_in_zone": "اللاعبون في المنطقة",
         "rewards": "مكافأة القتل / خسارة الموت",
+        "taxi_cost": "تكلفة التاكسي",
+        "taxi_free": "مجاني",
         "next_drop": "الطقم القادم",
         "pending_drop": "بانتظار اللاعبين / قريبًا",
         "status": "الحالة",
@@ -166,13 +185,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "nl": {
         "active_title": "⚔️ WARZONE ACTIEF — {arena}",
-        "active_desc": "De Warzone-arena is live! Iedereen kan meedoen. Spelers die op Discord geregistreerd zijn kunnen `/warzone` gebruiken voor een gratis taxi.",
+        "active_desc": "De Warzone-arena is live! Iedereen kan meedoen. Spelers die op Discord geregistreerd zijn kunnen `/warzone` in de lokale chat gebruiken voor een gratis taxi.",
+        "active_desc_paid": "De Warzone-arena is live! Iedereen kan meedoen. Spelers die op Discord geregistreerd zijn kunnen `/warzone` in de lokale chat gebruiken voor een taxi ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE BEËINDIGD — {arena}",
         "ended_desc": "Deze Warzone-sessie is afgelopen.",
         "location": "Gebied & Sector",
         "ends_at": "Eindtijd",
         "players_in_zone": "Spelers in Zone",
         "rewards": "Kill Bonus / Dood Verlies",
+        "taxi_cost": "Taxikosten",
+        "taxi_free": "Gratis",
         "next_drop": "Volgende Kit",
         "pending_drop": "Wachten op spelers / Binnenkort",
         "status": "Status",
@@ -183,13 +205,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "ru": {
         "active_title": "⚔️ WARZONE АКТИВНА — {arena}",
-        "active_desc": "Арена Warzone активна! Участвовать могут все. Игроки с привязкой Discord могут использовать `/warzone` для бесплатного такси.",
+        "active_desc": "Арена Warzone активна! Участвовать могут все. Игроки с привязкой Discord могут использовать `/warzone` в локальном чате для бесплатного такси.",
+        "active_desc_paid": "Арена Warzone активна! Участвовать могут все. Игроки с привязкой Discord могут использовать `/warzone` в локальном чате для вызова такси ({taxi_cost} coins).",
         "ended_title": "🏁 WARZONE ЗАВЕРШЕНА — {arena}",
         "ended_desc": "Этот раунд Warzone завершен.",
         "location": "Зона и сектор",
         "ends_at": "Окончание",
         "players_in_zone": "Игроков в зоне",
         "rewards": "Бонус за убийство / Штраф за смерть",
+        "taxi_cost": "Стоимость такси",
+        "taxi_free": "Бесплатно",
         "next_drop": "Следующий набор",
         "pending_drop": "Ожидание игроков / Скоро",
         "status": "Статус",
@@ -200,13 +225,16 @@ _DISCORD_LABELS: Dict[str, Dict[str, str]] = {
     },
     "zh-CN": {
         "active_title": "⚔️ 战区已开启 — {arena}",
-        "active_desc": "Warzone 战区现已开放！所有人均可参与。已绑定 Discord 的玩家可在全局聊天输入 `/warzone` 免费随机传送。",
+        "active_desc": "Warzone 战区现已开放！所有人均可参与。已绑定 Discord 的玩家可在本地聊天输入 `/warzone` 免费随机传送。",
+        "active_desc_paid": "Warzone 战区现已开放！所有人均可参与。已绑定 Discord 的玩家可在本地聊天输入 `/warzone` 随机传送（{taxi_cost} coins）。",
         "ended_title": "🏁 战区已结束 — {arena}",
         "ended_desc": "本场 Warzone 活动已结束。",
         "location": "区域与象限",
         "ends_at": "结束时间",
         "players_in_zone": "区域内玩家",
         "rewards": "击杀奖励 / 死亡惩罚",
+        "taxi_cost": "传送费用",
+        "taxi_free": "免费",
         "next_drop": "下次空投装备包",
         "pending_drop": "等待玩家上线 / 即将投放",
         "status": "状态",
@@ -358,6 +386,7 @@ class WarzoneService:
                     schedule_type TEXT NOT NULL DEFAULT 'manual',
                     schedule_value TEXT DEFAULT NULL,
                     taxi_cooldown_minutes INTEGER NOT NULL DEFAULT 5,
+                    taxi_cost INTEGER NOT NULL DEFAULT 0,
                     drop_interval_minutes INTEGER NOT NULL DEFAULT 10,
                     initial_drop_count INTEGER NOT NULL DEFAULT 2,
                     kill_bonus INTEGER NOT NULL DEFAULT 0,
@@ -377,6 +406,10 @@ class WarzoneService:
                 )
                 """
             )
+            cur_cols = conn.execute("PRAGMA table_info(warzone_arenas)")
+            existing_cols = {str(r[1]) for r in cur_cols.fetchall()}
+            if "taxi_cost" not in existing_cols:
+                conn.execute("ALTER TABLE warzone_arenas ADD COLUMN taxi_cost INTEGER NOT NULL DEFAULT 0")
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS warzone_taxi_points (
@@ -667,6 +700,7 @@ class WarzoneService:
             schedule_type = "manual"
         schedule_value = str(data.get("schedule_value") or "").strip() or None
         taxi_cooldown_minutes = max(0, int(data.get("taxi_cooldown_minutes") if data.get("taxi_cooldown_minutes") is not None else 5))
+        taxi_cost = max(0, int(data.get("taxi_cost") or 0))
         drop_interval_minutes = max(1, int(data.get("drop_interval_minutes") or 10))
         initial_drop_count = max(2, int(data.get("initial_drop_count") or 2))
         kill_bonus = max(0, int(data.get("kill_bonus") or 0))
@@ -681,9 +715,9 @@ class WarzoneService:
                     bottom_x, bottom_y, bottom_z,
                     sector_override, duration_minutes,
                     schedule_type, schedule_value,
-                    taxi_cooldown_minutes, drop_interval_minutes, initial_drop_count,
+                    taxi_cooldown_minutes, taxi_cost, drop_interval_minutes, initial_drop_count,
                     kill_bonus, death_penalty
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     name,
@@ -699,6 +733,7 @@ class WarzoneService:
                     schedule_type,
                     schedule_value,
                     taxi_cooldown_minutes,
+                    taxi_cost,
                     drop_interval_minutes,
                     initial_drop_count,
                     kill_bonus,
@@ -743,6 +778,7 @@ class WarzoneService:
             schedule_value = existing.get("schedule_value")
 
         taxi_cooldown_minutes = max(0, int(data.get("taxi_cooldown_minutes") if data.get("taxi_cooldown_minutes") is not None else existing["taxi_cooldown_minutes"]))
+        taxi_cost = max(0, int(data.get("taxi_cost") if data.get("taxi_cost") is not None else (existing.get("taxi_cost") or 0)))
         drop_interval_minutes = max(1, int(data.get("drop_interval_minutes") if data.get("drop_interval_minutes") is not None else existing["drop_interval_minutes"]))
         initial_drop_count = max(2, int(data.get("initial_drop_count") if data.get("initial_drop_count") is not None else existing["initial_drop_count"]))
         kill_bonus = max(0, int(data.get("kill_bonus") if data.get("kill_bonus") is not None else existing["kill_bonus"]))
@@ -757,7 +793,7 @@ class WarzoneService:
                     bottom_x = ?, bottom_y = ?, bottom_z = ?,
                     sector_override = ?, duration_minutes = ?,
                     schedule_type = ?, schedule_value = ?,
-                    taxi_cooldown_minutes = ?, drop_interval_minutes = ?, initial_drop_count = ?,
+                    taxi_cooldown_minutes = ?, taxi_cost = ?, drop_interval_minutes = ?, initial_drop_count = ?,
                     kill_bonus = ?, death_penalty = ?,
                     updated_at = datetime('now')
                 WHERE arena_id = ?
@@ -776,6 +812,7 @@ class WarzoneService:
                     schedule_type,
                     schedule_value,
                     taxi_cooldown_minutes,
+                    taxi_cost,
                     drop_interval_minutes,
                     initial_drop_count,
                     kill_bonus,
@@ -1111,6 +1148,7 @@ class WarzoneService:
             "sector": self.get_arena_sector(arena),
             "end_time": end_time_str,
             "cooldown": int(arena.get("taxi_cooldown_minutes") or 0),
+            "taxi_cost": max(0, int(arena.get("taxi_cost") or 0)),
             "kill_bonus": int(arena.get("kill_bonus") or 0),
             "death_penalty": int(arena.get("death_penalty") or 0),
             "minutes": int(self.get_settings().get("pre_warning_minutes") or 30),
@@ -1580,7 +1618,7 @@ class WarzoneService:
     # ------------------------------------------------------------------
 
     def handle_taxi_command(self, steam_id: str, player_name: str = "Player") -> Dict[str, Any]:
-        """Handle `/warzone` global chat taxi command with anti-proximity point selection."""
+        """Handle `/warzone` chat (local or global) taxi command with anti-proximity point selection."""
         if not steam_id:
             return {"success": False, "reason": "MISSING_STEAM_ID"}
 
@@ -1686,9 +1724,64 @@ class WarzoneService:
             min_dist_m=float(settings.get("taxi_min_distance_m") or 80.0),
         )
 
-        # Persist cooldown + last_used_at BEFORE dispatching teleport
+        # Ensure RCON is available BEFORE deducting taxi fee or setting cooldown
+        rcon_mgr = RconQueueManager.get_instance(self.config_path)
+        try:
+            cb_res = rcon_mgr.is_circuit_open()
+            cb_open = bool(cb_res[0]) if isinstance(cb_res, (tuple, list)) and cb_res else False
+        except Exception:
+            cb_open = False
+        if cb_open:
+            self.logger.warn(f"[WARZONE] Taxi blocked for {player_name} ({steam_id}): RCON circuit breaker open.")
+            return {"success": False, "reason": "RCON_UNAVAILABLE"}
+
+        # Check wallet fee (if taxi_cost > 0) and persist cooldown + last_used_at atomically BEFORE teleport
+        taxi_cost = max(0, int(arena.get("taxi_cost") or 0))
         now_iso = datetime.now().isoformat()
-        with DatabaseConnector.get_connection(self.ssm_db_path, write_mode=True) as conn:
+        with ssm_tx(self.ssm_db_path) as conn:
+            if taxi_cost > 0:
+                wallet = WalletService(self.ssm_db_path, logger=self.logger)
+                wallet.ensure_wallet_row(conn, str(steam_id))
+                bal_row = conn.execute(
+                    "SELECT balance FROM wallet WHERE steam_id = ?",
+                    (str(steam_id),),
+                ).fetchone()
+                balance = int(bal_row[0]) if bal_row else 0
+                if balance < taxi_cost:
+                    msg = _format_template(
+                        settings["msg_taxi_insufficient_funds"],
+                        self._template_vars(
+                            arena,
+                            {
+                                "player": player_name,
+                                "taxi_cost": taxi_cost,
+                                "balance": balance,
+                            },
+                        ),
+                    )
+                    self._send_private_chat(steam_id, msg, is_error=True, priority=5)
+                    return {
+                        "success": False,
+                        "reason": "INSUFFICIENT_FUNDS",
+                        "required": taxi_cost,
+                        "balance": balance,
+                    }
+
+                wallet.apply_delta(
+                    steam_id=str(steam_id),
+                    delta=-taxi_cost,
+                    reason="warzone_taxi_fee",
+                    ref_type="warzone_taxi",
+                    ref_id=f"taxi:{arena['arena_id']}:{steam_id}:{now_iso}",
+                    meta={
+                        "arena_id": int(arena["arena_id"]),
+                        "arena_name": arena["name"],
+                        "taxi_cost": taxi_cost,
+                    },
+                    allow_negative=False,
+                    conn=conn,
+                )
+
             conn.execute(
                 """
                 INSERT OR REPLACE INTO warzone_taxi_cooldowns (steam_id, arena_id, last_used_at)
@@ -1700,24 +1793,42 @@ class WarzoneService:
                 "UPDATE warzone_taxi_points SET last_used_at = ? WHERE point_id = ?",
                 (now_iso, int(chosen["point_id"])),
             )
-            conn.commit()
 
         # Enqueue RCON Teleport WITHOUT '#' (and deliver NO items!)
         x, y, z = float(chosen["x"]), float(chosen["y"]), float(chosen["z"])
-        rcon_mgr = RconQueueManager.get_instance(self.config_path)
-        rcon_mgr.enqueue_command(
-            f"Teleport {x:.3f} {y:.3f} {z:.3f} {steam_id}",
-            delay_after=0.5,
-            priority=1,
-            origin="WARZONE",
-        )
+        try:
+            rcon_mgr.enqueue_command(
+                f"Teleport {x:.3f} {y:.3f} {z:.3f} {steam_id}",
+                delay_after=0.5,
+                priority=1,
+                origin="WARZONE",
+            )
+        except Exception as tp_err:
+            self.logger.error(f"[WARZONE] Failed to enqueue Teleport for {player_name} ({steam_id}): {tp_err}")
+            try:
+                with ssm_tx(self.ssm_db_path) as conn:
+                    if taxi_cost > 0:
+                        WalletService(self.ssm_db_path, logger=self.logger).apply_delta(
+                            steam_id=str(steam_id),
+                            delta=taxi_cost,
+                            reason="warzone_taxi_refund",
+                            ref_type="warzone_taxi_refund",
+                            ref_id=f"taxi_refund:{arena['arena_id']}:{steam_id}:{now_iso}",
+                            meta={"arena_id": int(arena["arena_id"]), "error": str(tp_err)},
+                            allow_negative=False,
+                            conn=conn,
+                        )
+                    conn.execute("DELETE FROM warzone_taxi_cooldowns WHERE steam_id = ?", (str(steam_id),))
+            except Exception as refund_err:
+                self.logger.error(f"[WARZONE] Failed to refund taxi fee after Teleport error: {refund_err}")
+            return {"success": False, "reason": "RCON_ERROR", "error": str(tp_err)}
 
         ok_msg = _format_template(settings["msg_taxi_success"], self._template_vars(arena, {"player": player_name}))
         self._send_private_chat(steam_id, ok_msg, is_error=False, priority=2)
         self.logger.info(
-            f"[WARZONE] Taxi teleported {player_name} ({steam_id}) to '{arena['name']}' point '{chosen['name']}' ({x:.1f}, {y:.1f}, {z:.1f})"
+            f"[WARZONE] Taxi teleported {player_name} ({steam_id}) to '{arena['name']}' point '{chosen['name']}' ({x:.1f}, {y:.1f}, {z:.1f}) cost={taxi_cost}"
         )
-        return {"success": True, "point": chosen, "arena_id": int(arena["arena_id"])}
+        return {"success": True, "point": chosen, "arena_id": int(arena["arena_id"]), "taxi_cost": taxi_cost}
 
     @staticmethod
     def _pick_safest_taxi_point(
@@ -1939,7 +2050,7 @@ class WarzoneService:
             return None
 
     def _get_events_target(self) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-        """Return (bot_token, channel_id, webhook_url) for Discord #events."""
+        """Return (bot_token, channel_id, webhook_url) prioritizing #warzone with #events fallback."""
         bot_token = self._get_bot_token()
         channel_id: Optional[str] = None
         webhook_url: Optional[str] = None
@@ -1948,13 +2059,21 @@ class WarzoneService:
             if os.path.exists(wh_path):
                 with open(wh_path, "r", encoding="utf-8") as f:
                     wh_data = json.load(f) or {}
-                ev_node = wh_data.get("events", {}).get("events", {})
-                if isinstance(ev_node, dict):
-                    channel_id = str(ev_node.get("target", {}).get("channel", {}).get("id") or "").strip() or None
+                events_map = wh_data.get("events", {}) if isinstance(wh_data, dict) else {}
                 mgr = WebhooksManager(wh_path)
-                webhook_url = mgr.get_webhook("events")
+
+                for key in ("warzone", "events"):
+                    node = events_map.get(key, {}) if isinstance(events_map, dict) else {}
+                    ch_id = None
+                    if isinstance(node, dict):
+                        ch_id = str(node.get("target", {}).get("channel", {}).get("id") or "").strip() or None
+                    wh_url = mgr.get_webhook(key)
+                    if ch_id or wh_url:
+                        channel_id = ch_id
+                        webhook_url = wh_url
+                        break
         except Exception as e:
-            self.logger.error(f"[WARZONE] Error resolving #events Discord target: {e}")
+            self.logger.error(f"[WARZONE] Error resolving #warzone/#events Discord target: {e}")
         return bot_token, channel_id, webhook_url
 
     def _build_discord_embed(
@@ -1974,6 +2093,8 @@ class WarzoneService:
         sector = self.get_arena_sector(arena)
         kill_bonus = int(arena.get("kill_bonus") or 0)
         death_penalty = int(arena.get("death_penalty") or 0)
+        taxi_cost = max(0, int(arena.get("taxi_cost") or 0))
+        taxi_cost_val = labels["taxi_free"] if taxi_cost == 0 else f"{taxi_cost} coins"
 
         if str(status).lower() == "active":
             try:
@@ -1993,15 +2114,22 @@ class WarzoneService:
                 except Exception:
                     pass
 
+            active_desc = (
+                labels["active_desc"]
+                if taxi_cost == 0
+                else labels.get("active_desc_paid", labels["active_desc"]).format(taxi_cost=taxi_cost)
+            )
+
             embed: Dict[str, Any] = {
                 "title": labels["active_title"].format(arena=arena_name),
-                "description": labels["active_desc"],
+                "description": active_desc,
                 "color": 0xEF4444,
                 "fields": [
                     {"name": labels["location"], "value": f"**{arena_name}** (`{sector}`)", "inline": True},
                     {"name": labels["ends_at"], "value": f"<t:{end_unix}:t> (<t:{end_unix}:R>)", "inline": True},
                     {"name": labels["players_in_zone"], "value": f"**{players_count}**", "inline": True},
                     {"name": labels["rewards"], "value": f"+{kill_bonus} / -{death_penalty} coins", "inline": True},
+                    {"name": labels["taxi_cost"], "value": taxi_cost_val, "inline": True},
                     {"name": labels["next_drop"], "value": next_drop_val, "inline": True},
                 ],
                 "footer": {"text": labels["footer"]},
@@ -2058,6 +2186,20 @@ class WarzoneService:
             next_wz = self.compute_next_scheduled_warzone() if str(status).lower() != "active" else None
             png_bytes: Optional[bytes] = None
             if include_image:
+                drop_points: List[Dict[str, Any]] = []
+                try:
+                    arena_id_int = int(arena.get("arena_id") or 0)
+                    if arena_id_int > 0:
+                        with DatabaseConnector.get_connection(self.ssm_db_path) as conn:
+                            conn.row_factory = sqlite3.Row
+                            rows = conn.execute(
+                                "SELECT x, y, z FROM warzone_drop_points WHERE arena_id = ? ORDER BY point_id ASC",
+                                (arena_id_int,),
+                            ).fetchall()
+                            drop_points = [{"x": float(r["x"]), "y": float(r["y"]), "z": float(r["z"])} for r in rows]
+                except Exception:
+                    drop_points = []
+
                 png_bytes = render_warzone_map_png(
                     area_name=str(arena.get("name") or "Warzone"),
                     sector_label=self.get_arena_sector(arena),
@@ -2066,6 +2208,8 @@ class WarzoneService:
                     bottom_x=float(arena.get("bottom_x", 0.0)),
                     bottom_y=float(arena.get("bottom_y", 0.0)),
                     status=status,
+                    drop_points=drop_points,
+                    zoom_to_arena=True,
                 )
 
             has_png = png_bytes is not None

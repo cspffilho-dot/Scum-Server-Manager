@@ -2558,6 +2558,19 @@ const [survivalError, setSurvivalError] = useState<Map<string, string>>(new Map(
                                                             )}
                                                           </div>
                                                           <div className="whitespace-nowrap">
+                                                            <span className="text-white/40">{t('players.vehicles.details.lastMovement')}: </span>
+                                                            {vehicle.current_location_updated_at &&
+                                                            !Number.isNaN(new Date(vehicle.current_location_updated_at).getTime()) ? (
+                                                              <span className="text-emerald-300/90">
+                                                                {new Date(vehicle.current_location_updated_at).toLocaleString()}
+                                                              </span>
+                                                            ) : (
+                                                              <span className="text-white/40 italic">
+                                                                {t('players.vehicles.details.movementUnavailable')}
+                                                              </span>
+                                                            )}
+                                                          </div>
+                                                          <div className="whitespace-nowrap">
                                                             <span className="text-white/40">{t('players.vehicles.details.lastChange')}: </span>
                                                             <span>{new Date(vehicle.last_ownership_change).toLocaleString()}</span>
                                                           </div>

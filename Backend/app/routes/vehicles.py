@@ -5,13 +5,14 @@ from core.database.connector import DatabaseConnector
 
 from flask import Blueprint, jsonify, request, send_file, Response
 from app.extensions import get_services
-import traceback, os, time, json, hmac, queue, mimetypes
+import traceback, os, time, json, hmac, queue, mimetypes, re
 from uuid import uuid4
 from functools import wraps
 from core.auth.decorators import require_auth, require_admin
 from werkzeug.utils import secure_filename
 from datetime import datetime, timedelta, timezone
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, Set, Tuple
+import math
 import sqlite3
 from .helpers import _get_ssm_database_path, _get_scum_database_path, _ensure_sqlite_wal
 from utils.scum_templates_sync import merge_vehicle_templates_from_scum_db, reset_scum_templates_db
@@ -1690,6 +1691,18 @@ def run_vehicle_verification_now():
         return jsonify({"success": False, "error": str(e)}), 500
 
 
+_SQLITE_UTC_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$")
+
+
+def _normalize_utc_timestamp(value: Any) -> Any:
+    """Converte timestamp UTC do SQLite ('YYYY-MM-DD HH:MM:SS' ou ISO sem TZ) para ISO-8601 com 'Z'."""
+    if isinstance(value, str):
+        text = value.strip()
+        if _SQLITE_UTC_TS_RE.match(text):
+            return text.replace(" ", "T", 1) + "Z"
+    return value
+
+
 def _sync_and_enrich_vehicle_locations(
     vehicles: List[Dict[str, Any]],
     log_processor: Any,
@@ -1704,6 +1717,7 @@ def _sync_and_enrich_vehicle_locations(
     if not vehicles:
         return
 
+    move_threshold = 100.0
     active_ids = sorted(
         {
             int(v["vehicle_entity_id"])
@@ -1728,7 +1742,7 @@ def _sync_and_enrich_vehicle_locations(
                 logger.warn(f"Falha ao consultar localização ao vivo dos veículos: {err}")
 
     if live_locations:
-        now_iso = datetime.utcnow().strftime("%Y-%m-%d %H:%M:%S")
+        now_iso = datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
         for v in vehicles:
             vid = v.get("vehicle_entity_id")
             if vid is None:
@@ -1741,10 +1755,29 @@ def _sync_and_enrich_vehicle_locations(
                 and live.get("location_y") is not None
                 and live.get("location_z") is not None
             ):
-                v["current_location_x"] = live["location_x"]
-                v["current_location_y"] = live["location_y"]
-                v["current_location_z"] = live["location_z"]
-                v["current_location_updated_at"] = now_iso
+                prev_x = v.get("current_location_x")
+                prev_y = v.get("current_location_y")
+                prev_z = v.get("current_location_z")
+                new_x = float(live["location_x"])
+                new_y = float(live["location_y"])
+                new_z = float(live["location_z"])
+                is_zero_origin = abs(new_x) < 1e-6 and abs(new_y) < 1e-6 and abs(new_z) < 1e-6
+                moved = (
+                    not is_zero_origin
+                    and (
+                        prev_x is None
+                        or prev_y is None
+                        or prev_z is None
+                        or abs(float(prev_x) - new_x) > move_threshold
+                        or abs(float(prev_y) - new_y) > move_threshold
+                        or abs(float(prev_z) - new_z) > move_threshold
+                    )
+                )
+                if moved:
+                    v["current_location_x"] = live["location_x"]
+                    v["current_location_y"] = live["location_y"]
+                    v["current_location_z"] = live["location_z"]
+                    v["current_location_updated_at"] = now_iso
             if live.get("is_vehicle_functional") is not None:
                 v["is_vehicle_functional"] = live["is_vehicle_functional"]
 
@@ -1778,6 +1811,7 @@ def _sync_and_enrich_vehicle_locations(
                     WHERE vehicle_id IN ({placeholders})
                       AND location_x IS NOT NULL
                       AND location_y IS NOT NULL
+                      AND NOT (ABS(location_x) < 1e-6 AND ABS(location_y) < 1e-6 AND ABS(COALESCE(location_z, 0.0)) < 1e-6)
                     ORDER BY timestamp DESC, id DESC
                     """,
                     missing_inactive_ids,
@@ -1814,6 +1848,12 @@ def _sync_and_enrich_vehicle_locations(
         except Exception as err:
             if logger:
                 logger.warn(f"Falha ao buscar fallback de vehicle_destruction_events: {err}")
+
+    for v in vehicles:
+        if "current_location_updated_at" in v:
+            v["current_location_updated_at"] = _normalize_utc_timestamp(
+                v.get("current_location_updated_at")
+            )
 
 
 @vehicles_bp.route("/api/vehicles/player/<steam_id>/by-status", methods=["GET"])
@@ -2293,5 +2333,420 @@ def get_all_players_vehicles():
     except Exception as e:
         logger.error(f"Erro ao obter veículos de todos os players: {e}")
         return jsonify({"success": False, "error": str(e)}), 500
+
+
+# ============================================================================
+# LIMPEZA MANUAL DE VEÍCULOS SEM DONO (EXCLUSÃO APENAS VIA CONFIRMAÇÃO DUPLA)
+# ============================================================================
+
+def _format_cleanup_model_label(vehicle_class: Optional[str]) -> str:
+    """Formata o nome de classe do veículo do SCUM para exibição amigável."""
+    if not vehicle_class:
+        return "Unknown"
+    name = str(vehicle_class).strip()
+    for prefix in ("BPC_", "BP_"):
+        if name.startswith(prefix):
+            name = name[len(prefix):]
+    if name.endswith("_ES"):
+        name = name[:-3]
+    return name.replace("_", " ").strip() or "Unknown"
+
+
+def _fetch_online_player_coords(
+    config_path: Optional[str],
+    ssm_db_path: str,
+) -> List[Tuple[float, float, Optional[float]]]:
+    """Consulta posições dos jogadores conectados (RCON ListPlayers com fallback no SSM.db)."""
+    coords: List[Tuple[float, float, Optional[float]]] = []
+    try:
+        from core.rcon_queue_manager import RconQueueManager
+        from utils.rcon_client import parse_listplayers_response
+
+        rcon_mgr = RconQueueManager.get_instance(config_path)
+        cb_open, _ = rcon_mgr.is_circuit_open()
+        if not cb_open:
+            raw = rcon_mgr.execute_command_sync(
+                "ListPlayers",
+                delay_after=0.05,
+                priority=15,
+                timeout=6.0,
+                origin="VEHICLE_CLEANUP",
+            )
+            parsed = parse_listplayers_response(raw or "")
+            if parsed:
+                for p in parsed:
+                    if p.get("in_lobby"):
+                        continue
+                    px = p.get("location_x")
+                    py = p.get("location_y")
+                    pz = p.get("location_z")
+                    if px is not None and py is not None:
+                        coords.append((float(px), float(py), float(pz) if pz is not None else None))
+                return coords
+    except Exception:
+        pass
+
+    try:
+        with DatabaseConnector.get_connection(ssm_db_path, timeout=15.0) as conn:
+            rows = conn.execute(
+                "SELECT last_x, last_y, last_z FROM players_online WHERE status = 'online'"
+            ).fetchall()
+            for px, py, pz in rows:
+                if px is not None and py is not None:
+                    coords.append((float(px), float(py), float(pz) if pz is not None else None))
+    except Exception:
+        pass
+
+    return coords
+
+
+def _load_unowned_vehicles_snapshot(
+    scum_db_path: str,
+    ssm_db_path: str,
+    online_coords: List[Tuple[float, float, Optional[float]]],
+) -> Dict[str, Any]:
+    """Cruza SCUM.db e SSM.db (somente leitura) para listar apenas veículos sem dono."""
+    from utils.scum_db_helper import (
+        scum_db_readonly_connection,
+        scum_db_readonly_connection_strict,
+    )
+    from utils.scum_map_renderer import calculate_sector
+
+    owned_vehicle_ids: Set[int] = set()
+    owned_container_ids: Set[int] = set()
+    with DatabaseConnector.get_connection(ssm_db_path, timeout=20.0) as ssm_conn:
+        for vid, eid in ssm_conn.execute(
+            "SELECT vehicle_entity_id, entity_id FROM vehicle_current_ownership WHERE status = 0"
+        ).fetchall():
+            if vid is not None:
+                owned_vehicle_ids.add(int(vid))
+            if eid is not None:
+                owned_container_ids.add(int(eid))
+
+    def _read_scum_db(conn: sqlite3.Connection) -> Dict[str, Any]:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute(
+            """
+            SELECT
+                vs.vehicle_entity_id,
+                e.class AS vehicle_class,
+                vs.vehicle_asset_id,
+                vs.vehicle_alias,
+                vs.vehicle_last_access_time,
+                vs.is_vehicle_functional,
+                e.location_x,
+                e.location_y,
+                e.location_z,
+                ve.item_container_entity_id
+            FROM vehicle_spawner vs
+            INNER JOIN entity e ON e.id = vs.vehicle_entity_id
+            LEFT JOIN vehicle_entity ve ON ve.entity_id = vs.vehicle_entity_id
+            """
+        ).fetchall()
+
+        mounted_ids: Set[int] = set()
+        locked_container_ids: Set[int] = set()
+        acquired_container_ids: Set[int] = set()
+        for query, target in (
+            ("SELECT DISTINCT vehicle_entity_id FROM prisoner_vehicle_mountee_info", mounted_ids),
+            (
+                """
+                SELECT DISTINCT ic.runtime_id
+                FROM item_containers ic
+                WHERE ic.user_profile_id IS NOT NULL
+                   OR EXISTS (SELECT 1 FROM item_container_upgrades u WHERE u.item_container_id = ic.id)
+                """,
+                locked_container_ids,
+            ),
+            ("SELECT DISTINCT entity_id FROM chest_acquisition WHERE owning_user_profile_id IS NOT NULL", acquired_container_ids),
+        ):
+            try:
+                for r in conn.execute(query).fetchall():
+                    if r[0] is not None:
+                        target.add(int(r[0]))
+            except sqlite3.OperationalError:
+                pass
+
+        container_ids = sorted(
+            {int(r["item_container_entity_id"]) for r in rows if r["item_container_entity_id"] is not None}
+        )
+        trunk_counts: Dict[int, int] = {}
+        batch_size = 400
+        for i in range(0, len(container_ids), batch_size):
+            batch = container_ids[i : i + batch_size]
+            placeholders = ",".join(["?" for _ in batch])
+            try:
+                for cid, cnt in conn.execute(
+                    f"SELECT parent_entity_id, COUNT(*) FROM entity WHERE parent_entity_id IN ({placeholders}) GROUP BY parent_entity_id",
+                    batch,
+                ).fetchall():
+                    if cid is not None:
+                        trunk_counts[int(cid)] = int(cnt or 0)
+            except sqlite3.OperationalError:
+                pass
+
+        now_epoch = time.time()
+        candidates: List[Dict[str, Any]] = []
+        model_agg: Dict[str, Dict[str, Any]] = {}
+        owned_excluded = 0
+        functional_count = 0
+        non_functional_count = 0
+
+        for row in rows:
+            vid = int(row["vehicle_entity_id"])
+            cid = int(row["item_container_entity_id"]) if row["item_container_entity_id"] is not None else None
+            is_protected = (
+                vid in owned_vehicle_ids
+                or (cid is not None and cid in owned_container_ids)
+                or vid in mounted_ids
+                or (cid is not None and cid in locked_container_ids)
+                or (cid is not None and cid in acquired_container_ids)
+            )
+            if is_protected:
+                owned_excluded += 1
+                continue
+
+            vclass = row["vehicle_class"] or row["vehicle_asset_id"] or "Unknown"
+            model_label = _format_cleanup_model_label(vclass)
+            lx = float(row["location_x"]) if row["location_x"] is not None else None
+            ly = float(row["location_y"]) if row["location_y"] is not None else None
+            lz = float(row["location_z"]) if row["location_z"] is not None else None
+            is_func = int(row["is_vehicle_functional"]) if row["is_vehicle_functional"] is not None else 0
+            if is_func == 1:
+                functional_count += 1
+            else:
+                non_functional_count += 1
+
+            sector = calculate_sector(lx, ly) if (lx is not None and ly is not None) else ""
+
+            raw_ts = row["vehicle_last_access_time"]
+            last_access_at: Optional[str] = None
+            hours_since_access: Optional[float] = None
+            if raw_ts is not None:
+                try:
+                    ts_val = int(raw_ts)
+                    if ts_val > 0:
+                        last_access_at = datetime.fromtimestamp(ts_val, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                        hours_since_access = round(max(0.0, (now_epoch - float(ts_val)) / 3600.0), 1)
+                except (TypeError, ValueError, OSError):
+                    pass
+
+            nearest_m: Optional[float] = None
+            if lx is not None and ly is not None and online_coords:
+                for px, py, pz in online_coords:
+                    dz = (px - lx) ** 2 + (py - ly) ** 2
+                    if pz is not None and lz is not None:
+                        dz += (pz - lz) ** 2
+                    dist_m = math.sqrt(dz) / 100.0
+                    if nearest_m is None or dist_m < nearest_m:
+                        nearest_m = dist_m
+                if nearest_m is not None:
+                    nearest_m = round(nearest_m, 1)
+
+            candidates.append(
+                {
+                    "vehicle_entity_id": vid,
+                    "vehicle_class": vclass,
+                    "model_label": model_label,
+                    "vehicle_asset_id": row["vehicle_asset_id"] or "",
+                    "vehicle_alias": row["vehicle_alias"] or "",
+                    "is_vehicle_functional": is_func,
+                    "location_x": lx,
+                    "location_y": ly,
+                    "location_z": lz,
+                    "sector": sector,
+                    "last_access_at": last_access_at,
+                    "hours_since_last_access": hours_since_access,
+                    "trunk_items_count": trunk_counts.get(cid, 0) if cid is not None else 0,
+                    "nearest_player_distance_m": nearest_m,
+                }
+            )
+
+            bucket = model_agg.get(model_label)
+            if bucket is None:
+                bucket = {
+                    "key": model_label,
+                    "label": model_label,
+                    "count": 0,
+                    "functional_count": 0,
+                    "non_functional_count": 0,
+                }
+                model_agg[model_label] = bucket
+            bucket["count"] += 1
+            if is_func == 1:
+                bucket["functional_count"] += 1
+            else:
+                bucket["non_functional_count"] += 1
+
+        candidates.sort(
+            key=lambda c: (
+                c["is_vehicle_functional"],
+                -(c["hours_since_last_access"] if c["hours_since_last_access"] is not None else -1.0),
+                c["vehicle_entity_id"],
+            )
+        )
+        models_list = sorted(
+            model_agg.values(),
+            key=lambda m: (-m["count"], m["label"].lower()),
+        )
+
+        return {
+            "summary": {
+                "total_in_world": len(rows),
+                "owned_excluded": owned_excluded,
+                "unowned_total": len(candidates),
+                "unowned_functional": functional_count,
+                "unowned_non_functional": non_functional_count,
+                "online_players_checked": len(online_coords),
+            },
+            "models": models_list,
+            "vehicles": candidates,
+        }
+
+    try:
+        with scum_db_readonly_connection_strict(scum_db_path) as conn:
+            return _read_scum_db(conn)
+    except Exception:
+        with scum_db_readonly_connection(scum_db_path) as conn:
+            return _read_scum_db(conn)
+
+
+@vehicles_bp.route("/api/vehicles/cleanup/candidates", methods=["GET"])
+@require_auth
+@require_admin
+def get_vehicle_cleanup_candidates():
+    """Lista veículos sem dono no SCUM.db para visualização e exclusão estritamente manual."""
+    services = get_services()
+    logger = getattr(services, "logger", None)
+    path_helper = getattr(services, "path_helper", None)
+
+    try:
+        ssm_db_path, ssm_err = _get_ssm_database_path()
+        if ssm_err or not ssm_db_path:
+            return jsonify({"success": False, "error": ssm_err or "SSM.db not found"}), 500
+
+        scum_db_path, scum_err = _get_scum_database_path()
+        if scum_err or not scum_db_path:
+            return jsonify({"success": False, "error": scum_err or "SCUM.db not found"}), 400
+
+        config_path = path_helper.get_application_path("config", "data/config.json") if path_helper else None
+        online_coords = _fetch_online_player_coords(config_path, ssm_db_path)
+        snapshot = _load_unowned_vehicles_snapshot(scum_db_path, ssm_db_path, online_coords)
+        return jsonify({"success": True, "data": snapshot, "timestamp": time.time()})
+    except Exception as e:
+        if logger:
+            logger.error(f"Erro ao listar veículos sem dono para limpeza: {e}")
+        return jsonify({"success": False, "error": str(e)}), 500
+
+
+@vehicles_bp.route("/api/vehicles/cleanup/destroy", methods=["POST"])
+@require_auth
+@require_admin
+def destroy_unowned_vehicles_manual():
+    """
+    Exclui manualmente veículos verificados como SEM DONO via DestroyVehicle RCON.
+    Exige confirmação dupla validada no servidor e revalida propriedade antes de enfileirar.
+    """
+    services = get_services()
+    logger = getattr(services, "logger", None)
+    path_helper = getattr(services, "path_helper", None)
+
+    try:
+        body = request.get_json(silent=True) or {}
+        if body.get("confirmation_step_1") is not True:
+            return jsonify({"success": False, "error": "CONFIRMATION_STEP_1_REQUIRED"}), 400
+
+        token = str(body.get("confirmation_token") or "").strip().upper()
+        if token not in {"DELETE", "EXCLUIR"}:
+            return jsonify({"success": False, "error": "CONFIRMATION_TOKEN_INVALID"}), 400
+
+        raw_ids = body.get("vehicle_ids")
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return jsonify({"success": False, "error": "VEHICLE_IDS_REQUIRED"}), 400
+
+        unique_ids: List[int] = []
+        seen_ids: Set[int] = set()
+        for item in raw_ids:
+            try:
+                vid = int(item)
+            except (TypeError, ValueError):
+                return jsonify({"success": False, "error": f"INVALID_VEHICLE_ID: {item}"}), 400
+            if vid <= 0:
+                return jsonify({"success": False, "error": f"INVALID_VEHICLE_ID: {item}"}), 400
+            if vid not in seen_ids:
+                seen_ids.add(vid)
+                unique_ids.append(vid)
+
+        if len(unique_ids) > 200:
+            return jsonify({"success": False, "error": "MAX_200_VEHICLES_PER_REQUEST"}), 400
+
+        try:
+            min_player_distance_m = max(0.0, float(body.get("min_player_distance_m", 100.0) or 0.0))
+        except (TypeError, ValueError):
+            min_player_distance_m = 100.0
+
+        ssm_db_path, ssm_err = _get_ssm_database_path()
+        if ssm_err or not ssm_db_path:
+            return jsonify({"success": False, "error": ssm_err or "SSM.db not found"}), 500
+
+        scum_db_path, scum_err = _get_scum_database_path()
+        if scum_err or not scum_db_path:
+            return jsonify({"success": False, "error": scum_err or "SCUM.db not found"}), 400
+
+        config_path = path_helper.get_application_path("config", "data/config.json") if path_helper else None
+        rcon_q = getattr(services, "rcon_queue_manager", None)
+        if rcon_q is None:
+            from core.rcon_queue_manager import RconQueueManager
+            rcon_q = RconQueueManager.get_instance(config_path)
+
+        online_coords = _fetch_online_player_coords(config_path, ssm_db_path)
+        snapshot = _load_unowned_vehicles_snapshot(scum_db_path, ssm_db_path, online_coords)
+        unowned_by_id = {int(v["vehicle_entity_id"]): v for v in snapshot["vehicles"]}
+
+        destroyed_ids: List[int] = []
+        skipped: List[Dict[str, Any]] = []
+
+        for vid in unique_ids:
+            candidate = unowned_by_id.get(vid)
+            if not candidate:
+                skipped.append({"vehicle_entity_id": vid, "reason": "owned_or_not_found"})
+                continue
+
+            nearest = candidate.get("nearest_player_distance_m")
+            if min_player_distance_m > 0 and nearest is not None and float(nearest) < min_player_distance_m:
+                skipped.append(
+                    {
+                        "vehicle_entity_id": vid,
+                        "reason": "player_nearby",
+                        "nearest_player_distance_m": nearest,
+                    }
+                )
+                continue
+
+            rcon_q.enqueue_command(f"DestroyVehicle {vid}", priority=25)
+            destroyed_ids.append(vid)
+
+        if logger:
+            logger.info(
+                f"[VEHICLE_CLEANUP] Manual DestroyVehicle queued: {len(destroyed_ids)}/{len(unique_ids)} | skipped={len(skipped)}",
+                {"destroyed_ids": destroyed_ids, "skipped": skipped},
+            )
+
+        return jsonify(
+            {
+                "success": True,
+                "data": {
+                    "requested": len(unique_ids),
+                    "destroyed_ids": destroyed_ids,
+                    "skipped": skipped,
+                },
+                "timestamp": time.time(),
+            }
+        )
+    except Exception as e:
+        if logger:
+            logger.error(f"Erro ao executar limpeza manual de veículos: {e}")
+        return jsonify({"success": False, "error": str(e)}), 500
+
 
 

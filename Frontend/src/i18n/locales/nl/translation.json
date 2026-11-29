@@ -70,6 +70,10 @@
       "integrations": {
         "title": "Integraties",
         "description": "Beheer publieke integraties (API keys) voor externe bots/systemen."
+      },
+      "vehicle-cleanup": {
+        "title": "Voertuigopschoning",
+        "description": "Interactieve kaart en handmatige verwijdering met dubbele bevestiging van voertuigen zonder eigenaar."
       }
     },
     "sections": {
@@ -689,14 +693,14 @@
       "scheduleManual": "Alleen Handmatig",
       "scheduleModeLabel": "Planning",
       "searchKitsPlaceholder": "Kits filteren...",
-      "sectionSubtitle": "Configureer Warzone-arena's met rechthoekige zone, willekeurige kit-drops, /warzone taxi, PvP-economie en live Discord-kaart (#events).",
+      "sectionSubtitle": "Configureer Warzone-arena's met rechthoekige zone, willekeurige kit-drops, /warzone taxi, PvP-economie en live Discord-kaart (#warzone).",
       "sectionTitle": "Warzone Evenement",
       "sectorOverrideLabel": "Sector (auto/eigen)",
       "sectorOverrideShort": "Sector",
       "settingsDrawerTitle": "Globale Warzone Instellingen & Bewerkbare Berichten",
       "settingsSavedMsg": "Warzone-instellingen & berichten opgeslagen!",
       "startBtn": "Start",
-      "startedMsg": "{{name}} is nu actief! Eerste kits worden gedropt en de kaart staat in #events.",
+      "startedMsg": "{{name}} is nu actief! Eerste kits worden gedropt en de kaart staat in #warzone.",
       "startedTitle": "Warzone Gestart",
       "stopBtn": "Stop",
       "stoppedMsg": "{{name}} is beëindigd en de Discord-kaart is bijgewerkt.",
@@ -711,7 +715,100 @@
       "taxiPointNamePlaceholder": "Puntnaam (bijv: Noord Hangar)",
       "topCornerLabel": "Bovenste Hoekcoördinaat",
       "unsavedChanges": "Je hebt niet-opgeslagen wijzigingen",
-      "zoomArenaBtn": "Zoom op Arena"
+      "zoomArenaBtn": "Zoom op Arena",
+      "taxiCostLabel": "Taxikosten (coins)",
+      "taxiFree": "Gratis",
+      "msgTaxiInsufficientFunds": "/warzone — Onvoldoende Saldo"
+    },
+    "vehicleCleanup": {
+      "title": "Voertuigopschoning",
+      "subtitle": "Bekijk voertuigen zonder eigenaar op de SCUM-kaart, filter op model en verwijder handmatig met dubbele bevestiging.",
+      "safetyBannerTitle": "100% Handmatig • Alleen Zonder Eigenaar",
+      "safetyBannerDesc": "Voertuigen met eigenaar of slot worden automatisch uitgesloten en opnieuw gecontroleerd vóór DestroyVehicle.",
+      "refresh": "Scan vernieuwen",
+      "kpi": {
+        "totalWorld": "Totaal op Kaart",
+        "ownedProtected": "Met Eigenaar (Beschermd)",
+        "unownedTotal": "Zonder Eigenaar",
+        "unownedScrap": "Niet-Functioneel (Schroot)",
+        "selected": "Geselecteerd"
+      },
+      "filters": {
+        "modelsTitle": "Filter Kaart & Lijst op Model",
+        "showAllModels": "Alle modellen tonen",
+        "allModels": "Alle",
+        "stateLabel": "Staat",
+        "stateAll": "Alle zonder eigenaar",
+        "stateScrap": "Alleen niet-functioneel (schroot)",
+        "stateFunctional": "Alleen functioneel",
+        "inactivityLabel": "Min. Tijd Zonder Interactie",
+        "inactivityAny": "Elke tijd",
+        "inactivity6h": "> 6 uur",
+        "inactivity24h": "> 24 uur (1 dag)",
+        "inactivity48h": "> 48 uur (2 dagen)",
+        "inactivity72h": "> 72 uur (3 dagen)",
+        "inactivity120h": "> 120 uur (5 dagen)",
+        "sectorLabel": "Sector",
+        "allSectors": "Alle sectoren",
+        "playerDistanceLabel": "Min. Spelerafstand (m)",
+        "searchLabel": "Zoek ID / Model / Sector",
+        "hideNearbyPlayers": "Verberg voertuigen met speler dichterbij dan {{distance}}m"
+      },
+      "map": {
+        "title": "Kaart Voertuigen Zonder Eigenaar",
+        "subtitle": "{{count}} voertuig(en) • Scroll om te zoomen, sleep om te verplaatsen",
+        "zoomIn": "Inzoomen",
+        "zoomOut": "Uitzoomen",
+        "reset": "Kaart resetten",
+        "selectedBtn": "Geselecteerd",
+        "selectBtn": "Selecteren",
+        "legendScrap": "Zonder eigenaar (schroot)",
+        "legendFunctional": "Zonder eigenaar functioneel",
+        "legendSelected": "Geselecteerd voor verwijdering"
+      },
+      "list": {
+        "showingCount": "{{count}} gefilterd(e) voertuig(en)",
+        "selectFiltered": "Gefilterde selecteren",
+        "clearSelection": "Wissen",
+        "deleteSelected": "Verwijder selectie ({{count}})",
+        "loading": "SCUM.db scannen...",
+        "empty": "Geen voertuigen zonder eigenaar gevonden voor deze filters.",
+        "trunkItems": "{{count}} item(s)",
+        "locateOnMap": "Toon op kaart"
+      },
+      "badges": {
+        "scrap": "Niet-functioneel / Schroot",
+        "functional": "Functioneel",
+        "scrapShort": "Schroot",
+        "functionalShort": "Functioneel",
+        "playerNearby": "Speler dichtbij ({{distance}}m) — beschermd door afstandslimiet"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "Bevestiging 1/2 — Selectie controleren",
+        "step2Title": "Bevestiging 2/2 — Definitieve handmatige verwijdering",
+        "step1Desc": "U heeft {{count}} voertuig(en) zonder eigenaar geselecteerd voor permanente verwijdering via DestroyVehicle.",
+        "nearbySkipNote": "{{count}} geselecteerd(e) voertuig(en) hebben een speler binnen {{distance}}m en worden overgeslagen.",
+        "recheckNote": "Vóór DestroyVehicle controleert de backend opnieuw eigendom en spelerafstand.",
+        "cancel": "Annuleren",
+        "proceedStep2": "Naar laatste bevestiging (1/2)",
+        "step2Warning": "Deze actie kan NIET ongedaan worden gemaakt. {{count}} DestroyVehicle-commando('s) worden verzonden.",
+        "typeInstruction": "Typ {{keyword}} hieronder om te bevestigen:",
+        "back": "Terug",
+        "deleting": "In wachtrij plaatsen...",
+        "finalBtn": "Definitief verwijderen bevestigen (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "Handmatige opschoning in wachtrij",
+        "destroyed": "{{count}} DestroyVehicle-commando('s) in wachtrij",
+        "skipped": "{{count}} overgeslagen door serverveiligheid"
+      },
+      "errors": {
+        "loadTitle": "Laden van voertuigen mislukt",
+        "limitTitle": "Selectielimiet",
+        "limitText": "Selecteer maximaal 200 voertuigen per handmatige batch.",
+        "destroyTitle": "Opschoning mislukt"
+      }
     }
   },
   "home": {
@@ -1422,7 +1519,20 @@
           "duration": "Duur (seconden)",
           "color": "Kleur (R-G-B)",
           "submit": "Notificatie verzenden",
-          "help": "Gebruik voor korte waarschuwingen of urgente meldingen. Respecteer de cooldown om spam te voorkomen."
+          "help": "Gebruik voor korte waarschuwingen of urgente meldingen. Respecteer de cooldown om spam te voorkomen.",
+          "mode": "Verzendmodus",
+          "modeChat": "In-game Chat (SendChat)",
+          "modeAnnounce": "Schermbanner (Announce)",
+          "chatColor": "In-game Chatkleur",
+          "announceNoColorHint": "Announce toont direct een algemene banner op het scherm (vaste standaardstijl, geen aangepaste chatkleur).",
+          "chatColors": {
+            "0": "0 - Wit (Standaard)",
+            "2": "2 - Groen",
+            "3": "3 - Oranje",
+            "4": "4 - Geel",
+            "6": "6 - Cyaan (Info)",
+            "7": "7 - Rood (Waarschuwing)"
+          }
         },
         "admin": {
           "title": "Administratief bericht",

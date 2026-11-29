@@ -65,6 +65,18 @@ export const TOOLS: ToolDefinition[] = [
     status: 'active',
     pageLoader: () => import('../pages/tools/Events'),
   },
+
+  {
+    slug: 'vehicle-cleanup',
+    title: 'Vehicle Cleanup',
+    description: 'Interactive map and manual double-confirmed cleanup of unowned vehicles.',
+    category: 'World',
+    type: 'module',
+    tags: ['vehicles', 'cleanup', 'map', 'unowned', 'destroy', 'rcon'],
+    route: '/tools/vehicle-cleanup',
+    status: 'active',
+    pageLoader: () => import('../pages/tools/VehicleCleanup'),
+  },
 ];
 
 const FAVORITES_KEY = 'tools:favorites';

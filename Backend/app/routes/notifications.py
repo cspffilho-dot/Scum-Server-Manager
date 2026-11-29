@@ -121,14 +121,19 @@ def send_custom_notification():
         # Obter dados do body
         data = request.get_json() or {}
 
-        message = data.get("message", "")
-        duration = data.get("duration", 15)
-        color = data.get("color", "255-255-255")
+        message = str(data.get("message") or "").strip()
+        send_mode = str(data.get("send_mode", "chat") or "chat").strip().lower()
+        chat_color = data.get("chat_color", 6)
 
         if not message:
             return jsonify({"success": False, "error": "Mensagem é obrigatória"}), 400
 
-        logger.info(f"Enviando notificação personalizada: {message}")
+        if send_mode not in ("chat", "announce"):
+            return jsonify({"success": False, "error": "Modo de envio inválido. Use 'chat' ou 'announce'."}), 400
+
+        logger.info(
+            f"Enviando notificação rápida via RCON: mode={send_mode}, chat_color={chat_color}, message={message[:50]}"
+        )
 
         if not notification_manager:
             return (
@@ -138,12 +143,19 @@ def send_custom_notification():
                 500,
             )
 
-        # Usar o método que replica exatamente o comportamento do projeto original
-        logger.info(
-            f"Chamando send_custom_notification com: message={message[:50]}, duration={duration}, color={color}"
-        )
-        result = notification_manager.send_custom_notification(
-            message=message, duration=duration, color=color
+        ssm_db_path, _ = _get_ssm_database_path()
+        rcon_config_path = (
+            config.get("paths", {}).get("application", {}).get("config_file")
+            if isinstance(config, dict)
+            else None
+        ) or "data/config.json"
+
+        result = notification_manager.send_quick_rcon_notification(
+            message=message,
+            send_mode=send_mode,
+            chat_color=chat_color,
+            ssm_db_path=ssm_db_path,
+            rcon_config_path=rcon_config_path,
         )
 
         logger.info(f"Resultado completo: {result}")

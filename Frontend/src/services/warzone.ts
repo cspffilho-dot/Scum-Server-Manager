@@ -17,6 +17,7 @@ export type WarzoneArena = {
   schedule_type: 'manual' | 'daily';
   schedule_value: string | null;
   taxi_cooldown_minutes: number;
+  taxi_cost?: number;
   drop_interval_minutes: number;
   initial_drop_count: number;
   kill_bonus: number;
@@ -70,6 +71,7 @@ export type WarzoneArenaSavePayload = {
   schedule_type: 'manual' | 'daily';
   schedule_value: string | null;
   taxi_cooldown_minutes: number;
+  taxi_cost?: number;
   drop_interval_minutes: number;
   initial_drop_count?: number;
   kill_bonus: number;
@@ -93,6 +95,7 @@ export type WarzoneSettings = {
   msg_taxi_cooldown: string;
   msg_taxi_jailed: string;
   msg_taxi_lobby: string;
+  msg_taxi_insufficient_funds: string;
   msg_taxi_success: string;
   msg_kill_bonus: string;
   msg_death_penalty: string;

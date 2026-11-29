@@ -163,6 +163,12 @@ const MESSAGE_TEMPLATE_FIELDS: Array<{
     placeholders: ['{player}'],
   },
   {
+    key: 'msg_taxi_insufficient_funds',
+    labelKey: 'tools.warzone.msgTaxiInsufficientFunds',
+    defaultLabel: '/warzone — Insufficient Balance',
+    placeholders: ['{player}', '{arena}', '{taxi_cost}', '{balance}'],
+  },
+  {
     key: 'msg_taxi_success',
     labelKey: 'tools.warzone.msgTaxiSuccess',
     defaultLabel: '/warzone — Teleport Success',
@@ -230,6 +236,7 @@ export function WarzoneSection() {
   const [createRepeatDays, setCreateRepeatDays] = useState(false);
   const [createWeekdays, setCreateWeekdays] = useState<number[]>([]);
   const [createTaxiCooldown, setCreateTaxiCooldown] = useState(5);
+  const [createTaxiCost, setCreateTaxiCost] = useState(0);
   const [createDropInterval, setCreateDropInterval] = useState(10);
   const [createInitialDrops, setCreateInitialDrops] = useState(2);
   const [createKillBonus, setCreateKillBonus] = useState(250);
@@ -249,6 +256,7 @@ export function WarzoneSection() {
   const [editRepeatDays, setEditRepeatDays] = useState(false);
   const [editWeekdays, setEditWeekdays] = useState<number[]>([]);
   const [editTaxiCooldown, setEditTaxiCooldown] = useState(5);
+  const [editTaxiCost, setEditTaxiCost] = useState(0);
   const [editDropInterval, setEditDropInterval] = useState(10);
   const [editInitialDrops, setEditInitialDrops] = useState(2);
   const [editKillBonus, setEditKillBonus] = useState(250);
@@ -433,6 +441,7 @@ export function WarzoneSection() {
         schedule_type: createScheduleType,
         schedule_value: scheduleValue,
         taxi_cooldown_minutes: Math.max(0, Number(createTaxiCooldown) || 0),
+        taxi_cost: Math.max(0, Number(createTaxiCost) || 0),
         drop_interval_minutes: Math.max(1, Number(createDropInterval) || 10),
         initial_drop_count: Math.max(2, Number(createInitialDrops) || 2),
         kill_bonus: Math.max(0, Number(createKillBonus) || 0),
@@ -445,6 +454,7 @@ export function WarzoneSection() {
         setCreateTopRaw('');
         setCreateBottomRaw('');
         setCreateSectorOverride('');
+        setCreateTaxiCost(0);
         await loadAll();
         setSelectedArenaId(res.data.arena_id);
         await alert({
@@ -497,6 +507,7 @@ export function WarzoneSection() {
         : [];
     setEditWeekdays(days);
     setEditTaxiCooldown(arena.taxi_cooldown_minutes);
+    setEditTaxiCost(arena.taxi_cost ?? 0);
     setEditDropInterval(arena.drop_interval_minutes);
     setEditInitialDrops(arena.initial_drop_count || 2);
     setEditKillBonus(arena.kill_bonus);
@@ -540,6 +551,7 @@ export function WarzoneSection() {
         schedule_type: editScheduleType,
         schedule_value: scheduleValue,
         taxi_cooldown_minutes: Math.max(0, Number(editTaxiCooldown) || 0),
+        taxi_cost: Math.max(0, Number(editTaxiCost) || 0),
         drop_interval_minutes: Math.max(1, Number(editDropInterval) || 10),
         initial_drop_count: Math.max(2, Number(editInitialDrops) || 2),
         kill_bonus: Math.max(0, Number(editKillBonus) || 0),
@@ -615,7 +627,7 @@ export function WarzoneSection() {
           title: t('tools.warzone.startedTitle', { defaultValue: 'Warzone Started' }),
           text: t('tools.warzone.startedMsg', {
             name: arena.name,
-            defaultValue: `${arena.name} is now active! Initial kits are dropping and the live card is posted in #events.`,
+            defaultValue: `${arena.name} is now active! Initial kits are dropping and the live card is posted in #warzone.`,
           }),
         });
       } else {
@@ -890,7 +902,7 @@ export function WarzoneSection() {
               <p className="text-xs text-white/50">
                 {t('tools.warzone.sectionSubtitle', {
                   defaultValue:
-                    'Configure Warzone arenas with rectangular bounds, random kit drops, anti-proximity /warzone taxi, PvP kill/death economy, and live #events Discord map card.',
+                    'Configure Warzone arenas with rectangular bounds, random kit drops, anti-proximity /warzone taxi, PvP kill/death economy, and live #warzone Discord map card.',
                 })}
               </p>
             </div>
@@ -1256,6 +1268,19 @@ export function WarzoneSection() {
 
                 <div className="w-28 space-y-1">
                   <label className="text-[10px] uppercase text-white/50 block">
+                    {t('tools.warzone.taxiCostLabel', { defaultValue: 'Taxi Cost (coins)' })}
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={createTaxiCost}
+                    onChange={(e) => setCreateTaxiCost(Number(e.target.value))}
+                    className="w-full px-2 py-1.5 bg-[#0b0e13] border border-white/10 text-white text-xs rounded font-mono text-center"
+                  />
+                </div>
+
+                <div className="w-28 space-y-1">
+                  <label className="text-[10px] uppercase text-white/50 block">
                     {t('tools.warzone.dropIntervalLabel', { defaultValue: 'Drop Interval (min)' })}
                   </label>
                   <input
@@ -1542,9 +1567,11 @@ export function WarzoneSection() {
                       </div>
                     )}
 
-                    <div className="grid grid-cols-5 gap-1.5">
+                    <div className="grid grid-cols-3 gap-1.5">
                       <div>
-                        <label className="text-[9px] uppercase text-white/40 block">CD</label>
+                        <label className="text-[9px] uppercase text-white/40 block truncate">
+                          {t('tools.warzone.taxiCooldownLabel', { defaultValue: '/warzone CD (min)' })}
+                        </label>
                         <input
                           type="number"
                           min={0}
@@ -1554,7 +1581,21 @@ export function WarzoneSection() {
                         />
                       </div>
                       <div>
-                        <label className="text-[9px] uppercase text-white/40 block">Drop(m)</label>
+                        <label className="text-[9px] uppercase text-white/40 block truncate">
+                          {t('tools.warzone.taxiCostLabel', { defaultValue: 'Taxi Cost (coins)' })}
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          value={editTaxiCost}
+                          onChange={(e) => setEditTaxiCost(Number(e.target.value))}
+                          className="w-full px-1.5 py-1 rounded bg-[#0b0e13] border border-white/10 text-white text-[11px] font-mono text-center"
+                        />
+                      </div>
+                      <div>
+                        <label className="text-[9px] uppercase text-white/40 block truncate">
+                          {t('tools.warzone.dropIntervalLabel', { defaultValue: 'Drop Interval (min)' })}
+                        </label>
                         <input
                           type="number"
                           min={1}
@@ -1564,7 +1605,9 @@ export function WarzoneSection() {
                         />
                       </div>
                       <div>
-                        <label className="text-[9px] uppercase text-white/40 block">Init</label>
+                        <label className="text-[9px] uppercase text-white/40 block truncate">
+                          {t('tools.warzone.initialDropsLabel', { defaultValue: 'Initial Drops' })}
+                        </label>
                         <input
                           type="number"
                           min={2}
@@ -1574,7 +1617,9 @@ export function WarzoneSection() {
                         />
                       </div>
                       <div>
-                        <label className="text-[9px] uppercase text-white/40 block">+Kill</label>
+                        <label className="text-[9px] uppercase text-white/40 block truncate">
+                          {t('tools.warzone.killBonusLabel', { defaultValue: 'Kill Bonus' })}
+                        </label>
                         <input
                           type="number"
                           min={0}
@@ -1584,7 +1629,9 @@ export function WarzoneSection() {
                         />
                       </div>
                       <div>
-                        <label className="text-[9px] uppercase text-white/40 block">-Death</label>
+                        <label className="text-[9px] uppercase text-white/40 block truncate">
+                          {t('tools.warzone.deathPenaltyLabel', { defaultValue: 'Death Loss' })}
+                        </label>
                         <input
                           type="number"
                           min={0}
@@ -1668,7 +1715,10 @@ export function WarzoneSection() {
                       </span>
                       <span className="inline-flex items-center gap-1 text-emerald-300">
                         <Coins size={11} />
-                        +{arena.kill_bonus} / -{arena.death_penalty}
+                        +{arena.kill_bonus} / -{arena.death_penalty} • Taxi:{' '}
+                        {(arena.taxi_cost ?? 0) > 0
+                          ? `${arena.taxi_cost} coins`
+                          : t('tools.warzone.taxiFree', { defaultValue: 'Free' })}
                       </span>
                     </div>
 

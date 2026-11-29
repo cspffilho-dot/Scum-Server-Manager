@@ -265,14 +265,14 @@
       "scheduleManual": "仅手动",
       "scheduleModeLabel": "排期",
       "searchKitsPlaceholder": "筛选装备包...",
-      "sectionSubtitle": "配置矩形边界 Warzone 战区、随机装备包空投、防贴脸 /warzone 传送、PvP 奖惩以及 #events 实时地图卡片。",
+      "sectionSubtitle": "配置矩形边界 Warzone 战区、随机装备包空投、防贴脸 /warzone 传送、PvP 奖惩以及 #warzone 实时地图卡片。",
       "sectionTitle": "Warzone 战区活动",
       "sectorOverrideLabel": "象限（自动/自定义）",
       "sectorOverrideShort": "象限",
       "settingsDrawerTitle": "Warzone 全局设置与可编辑消息",
       "settingsSavedMsg": "Warzone 设置与消息已保存！",
       "startBtn": "开启",
-      "startedMsg": "{{name}} 现已开启！初始装备包正在投放，状态卡片已发布至 #events。",
+      "startedMsg": "{{name}} 现已开启！初始装备包正在投放，状态卡片已发布至 #warzone。",
       "startedTitle": "Warzone 已开启",
       "stopBtn": "结束",
       "stoppedMsg": "{{name}} 已结束，Discord 卡片已更新。",
@@ -287,11 +287,131 @@
       "taxiPointNamePlaceholder": "点位名称（例：北侧机库）",
       "topCornerLabel": "左上角坐标",
       "unsavedChanges": "您在传送点、空投点或装备包中有未保存的更改",
-      "zoomArenaBtn": "放大战区"
+      "zoomArenaBtn": "放大战区",
+      "taxiCostLabel": "传送费用 (金币)",
+      "taxiFree": "免费",
+      "msgTaxiInsufficientFunds": "/warzone — 余额不足"
     },
     "kits": {
       "warzoneBadge": "Warzone",
       "warzoneTooltip": "用于 Warzone 战区: {{arenas}}"
+    },
+    "registry": {
+      "vehicle-cleanup": {
+        "title": "载具清理",
+        "description": "交互式地图与双重确认手动清理无主载具。"
+      }
+    },
+    "vehicleCleanup": {
+      "title": "载具清理",
+      "subtitle": "在 SCUM 地图上查看无主载具，按型号筛选，并通过双重确认手动销毁所选载具。",
+      "safetyBannerTitle": "100% 手动 • 仅限无主载具",
+      "safetyBannerDesc": "有主或已上锁的载具会自动排除，并在执行 DestroyVehicle 前于后端再次校验。",
+      "refresh": "刷新扫描",
+      "kpi": {
+        "totalWorld": "世界总数",
+        "ownedProtected": "有主（受保护）",
+        "unownedTotal": "无主载具",
+        "unownedScrap": "已损坏（报废）",
+        "selected": "已选择"
+      },
+      "filters": {
+        "modelsTitle": "按型号筛选地图与列表",
+        "showAllModels": "显示全部型号",
+        "allModels": "全部",
+        "stateLabel": "状态",
+        "stateAll": "全部无主载具",
+        "stateScrap": "仅已损坏（报废）",
+        "stateFunctional": "仅可驾驶",
+        "inactivityLabel": "最短无互动时间",
+        "inactivityAny": "不限时间",
+        "inactivity6h": "> 6 小时",
+        "inactivity24h": "> 24 小时（1 天）",
+        "inactivity48h": "> 48 小时（2 天）",
+        "inactivity72h": "> 72 小时（3 天）",
+        "inactivity120h": "> 120 小时（5 天）",
+        "sectorLabel": "区域",
+        "allSectors": "全部区域",
+        "playerDistanceLabel": "玩家最小安全距离 (m)",
+        "searchLabel": "搜索 ID / 型号 / 区域",
+        "hideNearbyPlayers": "隐藏 {{distance}}m 内有在线玩家的载具"
+      },
+      "map": {
+        "title": "无主载具地图",
+        "subtitle": "已标注 {{count}} 辆载具 • 滚轮缩放，拖拽平移",
+        "zoomIn": "放大",
+        "zoomOut": "缩小",
+        "reset": "重置地图",
+        "selectedBtn": "已选",
+        "selectBtn": "选择",
+        "legendScrap": "无主已损坏（报废）",
+        "legendFunctional": "无主可驾驶",
+        "legendSelected": "已选定待删除"
+      },
+      "list": {
+        "showingCount": "已筛选 {{count}} 辆载具",
+        "selectFiltered": "全选筛选结果",
+        "clearSelection": "清空",
+        "deleteSelected": "删除已选 ({{count}})",
+        "loading": "正在扫描 SCUM.db...",
+        "empty": "没有符合当前筛选条件的无主载具。",
+        "trunkItems": "{{count}} 件物品",
+        "locateOnMap": "在地图上定位"
+      },
+      "badges": {
+        "scrap": "已损坏 / 报废",
+        "functional": "可驾驶",
+        "scrapShort": "报废",
+        "functionalShort": "可开",
+        "playerNearby": "附近有玩家 ({{distance}}m) — 受距离保护"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "确认 1/2 — 检查所选载具",
+        "step2Title": "确认 2/2 — 永久手动删除",
+        "step1Desc": "您已选择 {{count}} 辆无主载具，将通过 DestroyVehicle 永久移除。",
+        "nearbySkipNote": "有 {{count}} 辆所选载具在 {{distance}}m 内有玩家，后端将安全跳过。",
+        "recheckNote": "在执行 DestroyVehicle 前，后端会再次校验归属权与玩家距离，绝不会误删有主载具。",
+        "cancel": "取消",
+        "proceedStep2": "进入最终确认 (1/2)",
+        "step2Warning": "此操作不可撤销！将向 SCUM 服务器发送 {{count}} 条已核验无主载具的 DestroyVehicle 指令。",
+        "typeInstruction": "请在下方输入 {{keyword}} 以确认：",
+        "back": "返回",
+        "deleting": "正在加入队列...",
+        "finalBtn": "确认永久删除 (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "手动清理已加入队列",
+        "destroyed": "已加入 {{count}} 条 DestroyVehicle 指令",
+        "skipped": "服务器安全检查已跳过 {{count}} 辆"
+      },
+      "errors": {
+        "loadTitle": "加载载具失败",
+        "limitTitle": "选择数量上限",
+        "limitText": "单次手动批次最多选择 200 辆载具。",
+        "destroyTitle": "清理失败"
+      }
+    }
+  },
+  "server": {
+    "notifications": {
+      "forms": {
+        "custom": {
+          "mode": "发送方式",
+          "modeChat": "游戏内聊天 (SendChat)",
+          "modeAnnounce": "屏幕横幅 (Announce)",
+          "chatColor": "游戏内聊天颜色",
+          "announceNoColorHint": "Announce 模式会在屏幕中央即时显示全局横幅（固定默认样式，无自定义聊天颜色）。",
+          "chatColors": {
+            "0": "0 - 白色 (默认)",
+            "2": "2 - 绿色",
+            "3": "3 - 橙色",
+            "4": "4 - 黄色",
+            "6": "6 - 青色 (信息)",
+            "7": "7 - 红色 (警告)"
+          }
+        }
+      }
     }
   }
 }

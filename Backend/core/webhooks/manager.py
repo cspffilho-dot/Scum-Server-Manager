@@ -39,6 +39,7 @@ _DEFAULT_DISPLAY_NAMES: Dict[str, str] = {
     "bank_transaction": "💳┃bank-transaction",
     "mines_alerts": "⚠️┃mines-alerts",
     "events": "📅┃events",
+    "warzone": "⚔️┃warzone",
     "playtime_rewards": "⏱️┃playtime-rewards",
 }
 
@@ -615,6 +616,7 @@ class WebhooksManager:
             "top10_kills",
             "bank_transaction",
             "events",
+            "warzone",
             "playtime_rewards",
         ]
 

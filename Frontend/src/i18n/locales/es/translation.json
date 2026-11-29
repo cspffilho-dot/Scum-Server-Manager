@@ -70,6 +70,10 @@
       "integrations": {
         "title": "Integraciones",
         "description": "Gestionar integraciones públicas (API keys) para bots/sistemas externos."
+      },
+      "vehicle-cleanup": {
+        "title": "Limpieza de Vehículos",
+        "description": "Mapa interactivo y eliminación manual con doble confirmación para vehículos sin dueño."
       }
     },
     "sections": {
@@ -837,14 +841,14 @@
       "scheduleManual": "Solo Manual",
       "scheduleModeLabel": "Programación",
       "searchKitsPlaceholder": "Filtrar kits...",
-      "sectionSubtitle": "Configura arenas Warzone con área rectangular, drops aleatorios de kits, taxi /warzone anti-proximidad, economía PvP y tarjeta en vivo en #events.",
+      "sectionSubtitle": "Configura arenas Warzone con área rectangular, drops aleatorios de kits, taxi /warzone anti-proximidad, economía PvP y tarjeta en vivo en #warzone.",
       "sectionTitle": "Evento Warzone",
       "sectorOverrideLabel": "Sector (auto/manual)",
       "sectorOverrideShort": "Sector",
       "settingsDrawerTitle": "Ajustes Globales y Mensajes Editables de Warzone",
       "settingsSavedMsg": "¡Ajustes y mensajes de Warzone guardados!",
       "startBtn": "Iniciar",
-      "startedMsg": "¡{{name}} está activa! Los kits iniciales están cayendo y la tarjeta se publicó en #events.",
+      "startedMsg": "¡{{name}} está activa! Los kits iniciales están cayendo y la tarjeta se publicó en #warzone.",
       "startedTitle": "Warzone Iniciada",
       "stopBtn": "Finalizar",
       "stoppedMsg": "{{name}} ha terminado y la tarjeta de Discord fue actualizada.",
@@ -859,7 +863,100 @@
       "taxiPointNamePlaceholder": "Nombre del punto (ej: Hangar Norte)",
       "topCornerLabel": "Coordenada Superior",
       "unsavedChanges": "Tienes cambios sin guardar en puntos de taxi, drops o kits",
-      "zoomArenaBtn": "Zoom Arena"
+      "zoomArenaBtn": "Zoom Arena",
+      "taxiCostLabel": "Costo Taxi (coins)",
+      "taxiFree": "Gratis",
+      "msgTaxiInsufficientFunds": "/warzone — Saldo Insuficiente"
+    },
+    "vehicleCleanup": {
+      "title": "Limpieza de Vehículos",
+      "subtitle": "Visualiza vehículos sin dueño en el mapa de SCUM, filtra por modelo y elimina manualmente los seleccionados con doble confirmación.",
+      "safetyBannerTitle": "100% Manual • Solo Vehículos Sin Dueño",
+      "safetyBannerDesc": "Los vehículos con dueño o candado se excluyen automáticamente y se revalidan en el backend antes de ejecutar DestroyVehicle.",
+      "refresh": "Actualizar Escaneo",
+      "kpi": {
+        "totalWorld": "Total en el Mapa",
+        "ownedProtected": "Con Dueño (Protegidos)",
+        "unownedTotal": "Sin Dueño",
+        "unownedScrap": "No Funcionales (Chatarra)",
+        "selected": "Seleccionados"
+      },
+      "filters": {
+        "modelsTitle": "Filtrar Mapa y Lista por Modelo",
+        "showAllModels": "Mostrar todos los modelos",
+        "allModels": "Todos",
+        "stateLabel": "Estado",
+        "stateAll": "Todos sin dueño",
+        "stateScrap": "Solo no funcionales (chatarra)",
+        "stateFunctional": "Solo funcionales",
+        "inactivityLabel": "Tiempo Mín. Sin Interacción",
+        "inactivityAny": "Cualquier tiempo",
+        "inactivity6h": "> 6 horas",
+        "inactivity24h": "> 24 horas (1 día)",
+        "inactivity48h": "> 48 horas (2 días)",
+        "inactivity72h": "> 72 horas (3 días)",
+        "inactivity120h": "> 120 horas (5 días)",
+        "sectorLabel": "Sector",
+        "allSectors": "Todos los sectores",
+        "playerDistanceLabel": "Dist. Mín. de Jugador (m)",
+        "searchLabel": "Buscar ID / Modelo / Sector",
+        "hideNearbyPlayers": "Ocultar vehículos con jugador conectado a menos de {{distance}}m"
+      },
+      "map": {
+        "title": "Mapa de Vehículos Sin Dueño",
+        "subtitle": "{{count}} vehículo(s) en el mapa • Rueda para zoom, arrastra para mover",
+        "zoomIn": "Acercar",
+        "zoomOut": "Alejar",
+        "reset": "Restablecer mapa",
+        "selectedBtn": "Seleccionado",
+        "selectBtn": "Seleccionar",
+        "legendScrap": "Sin dueño no funcional (chatarra)",
+        "legendFunctional": "Sin dueño funcional",
+        "legendSelected": "Seleccionado para eliminar"
+      },
+      "list": {
+        "showingCount": "{{count}} vehículo(s) filtrado(s)",
+        "selectFiltered": "Seleccionar filtrados",
+        "clearSelection": "Limpiar",
+        "deleteSelected": "Eliminar seleccionados ({{count}})",
+        "loading": "Escaneando SCUM.db...",
+        "empty": "Ningún vehículo sin dueño coincide con los filtros actuales.",
+        "trunkItems": "{{count}} objeto(s)",
+        "locateOnMap": "Ubicar en el mapa"
+      },
+      "badges": {
+        "scrap": "No funcional / Chatarra",
+        "functional": "Funcional",
+        "scrapShort": "Chatarra",
+        "functionalShort": "Funcional",
+        "playerNearby": "Jugador cercano ({{distance}}m) — protegido por límite de distancia"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "Confirmación 1/2 — Revisar Vehículos Seleccionados",
+        "step2Title": "Confirmación 2/2 — Eliminación Manual Definitiva",
+        "step1Desc": "Has seleccionado {{count}} vehículo(s) sin dueño para eliminación permanente vía DestroyVehicle.",
+        "nearbySkipNote": "{{count}} vehículo(s) seleccionado(s) tienen un jugador a menos de {{distance}}m y serán omitidos por el servidor.",
+        "recheckNote": "Antes de ejecutar DestroyVehicle, el servidor vuelve a verificar la propiedad y proximidad para no borrar vehículos con dueño.",
+        "cancel": "Cancelar",
+        "proceedStep2": "Ir a confirmación final (1/2)",
+        "step2Warning": "Esta acción NO se puede deshacer. Se enviarán {{count}} comando(s) DestroyVehicle para vehículos verificados sin dueño.",
+        "typeInstruction": "Escribe {{keyword}} abajo para confirmar:",
+        "back": "Volver",
+        "deleting": "Encolando comandos...",
+        "finalBtn": "Confirmar Eliminación Definitiva (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "Limpieza Manual Encolada",
+        "destroyed": "{{count}} comando(s) DestroyVehicle encolado(s)",
+        "skipped": "{{count}} omitido(s) por seguridad del servidor"
+      },
+      "errors": {
+        "loadTitle": "Error al cargar vehículos",
+        "limitTitle": "Límite de selección",
+        "limitText": "Selecciona como máximo 200 vehículos por lote manual.",
+        "destroyTitle": "Error en la limpieza"
+      }
     }
   },
   "home": {
@@ -1278,7 +1375,9 @@
         "lockLocation": "Ubic. candado",
         "currentLocation": "Ubic. actual",
         "locationUnavailable": "No disponible",
-        "lastChange": "Último cambio",
+        "lastMovement": "Último movimiento",
+        "movementUnavailable": "No registrado",
+        "lastChange": "Último candado/dueño",
         "functional": "Funcional",
         "nonFunctional": "No funcional",
         "status": "Estado",
@@ -1716,7 +1815,20 @@
           "duration": "Duración (segundos)",
           "color": "Color (R-G-B)",
           "submit": "Enviar notificación",
-          "help": "Usa para avisos cortos o alertas urgentes. Respeta el enfriamiento configurado para evitar spam."
+          "help": "Usa para avisos cortos o alertas urgentes. Respeta el enfriamiento configurado para evitar spam.",
+          "mode": "Modo de Envío",
+          "modeChat": "Chat del Juego (SendChat)",
+          "modeAnnounce": "Banner en Pantalla (Announce)",
+          "chatColor": "Color del Chat del Juego",
+          "announceNoColorHint": "Announce muestra un banner global instantáneo en pantalla (estilo fijo predeterminado, sin color de chat personalizado).",
+          "chatColors": {
+            "0": "0 - Blanco (Predeterminado)",
+            "2": "2 - Verde",
+            "3": "3 - Naranja",
+            "4": "4 - Amarillo",
+            "6": "6 - Cian (Info)",
+            "7": "7 - Rojo (Alerta)"
+          }
         },
         "admin": {
           "title": "Mensaje administrativo",

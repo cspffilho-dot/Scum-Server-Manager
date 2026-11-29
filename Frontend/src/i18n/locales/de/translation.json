@@ -70,6 +70,10 @@
       "integrations": {
         "title": "Integrationen",
         "description": "Oeffentliche Integrationen (API-Keys) fuer externe Bots/Systeme verwalten."
+      },
+      "vehicle-cleanup": {
+        "title": "Fahrzeugbereinigung",
+        "description": "Interaktive Karte und manuelle Entfernung herrenloser Fahrzeuge mit doppelter Bestätigung."
       }
     },
     "sections": {
@@ -775,14 +779,14 @@
       "scheduleManual": "Nur Manuell",
       "scheduleModeLabel": "Zeitplan",
       "searchKitsPlaceholder": "Kits filtern...",
-      "sectionSubtitle": "Konfiguriere Warzone-Arenen mit Rechteckzone, zufälligen Kit-Drops, /warzone Taxi, PvP-Ökonomie und Live-Discord-Karte (#events).",
+      "sectionSubtitle": "Konfiguriere Warzone-Arenen mit Rechteckzone, zufälligen Kit-Drops, /warzone Taxi, PvP-Ökonomie und Live-Discord-Karte (#warzone).",
       "sectionTitle": "Warzone-Event",
       "sectorOverrideLabel": "Sektor (Auto/Eigener)",
       "sectorOverrideShort": "Sektor",
       "settingsDrawerTitle": "Globale Warzone-Einstellungen & editierbare Nachrichten",
       "settingsSavedMsg": "Warzone-Einstellungen & Nachrichten gespeichert!",
       "startBtn": "Starten",
-      "startedMsg": "{{name}} ist jetzt aktiv! Start-Kits werden abgeworfen und die Live-Karte in #events gepostet.",
+      "startedMsg": "{{name}} ist jetzt aktiv! Start-Kits werden abgeworfen und die Live-Karte in #warzone gepostet.",
       "startedTitle": "Warzone Gestartet",
       "stopBtn": "Beenden",
       "stoppedMsg": "{{name}} wurde beendet und die Discord-Karte aktualisiert.",
@@ -797,7 +801,100 @@
       "taxiPointNamePlaceholder": "Punktname (z.B. Nord-Hangar)",
       "topCornerLabel": "Obere Eckkoordinate",
       "unsavedChanges": "Ungespeicherte Änderungen bei Taxi-Punkten, Drops oder Kits",
-      "zoomArenaBtn": "Arena-Zoom"
+      "zoomArenaBtn": "Arena-Zoom",
+      "taxiCostLabel": "Taxi-Kosten (Coins)",
+      "taxiFree": "Kostenlos",
+      "msgTaxiInsufficientFunds": "/warzone — Zu wenig Guthaben"
+    },
+    "vehicleCleanup": {
+      "title": "Fahrzeugbereinigung",
+      "subtitle": "Herrenlose Fahrzeuge auf der SCUM-Karte prüfen, nach Modell filtern und manuell mit doppelter Bestätigung entfernen.",
+      "safetyBannerTitle": "100% Manuell • Nur Herrenlose Fahrzeuge",
+      "safetyBannerDesc": "Fahrzeuge mit Besitzer/Schloss werden automatisch ausgeschlossen und vor DestroyVehicle serverseitig erneut geprüft.",
+      "refresh": "Scan aktualisieren",
+      "kpi": {
+        "totalWorld": "Gesamt auf Karte",
+        "ownedProtected": "Mit Besitzer (Geschützt)",
+        "unownedTotal": "Herrenlos",
+        "unownedScrap": "Defekt (Schrott)",
+        "selected": "Ausgewählt"
+      },
+      "filters": {
+        "modelsTitle": "Karte & Liste nach Modell filtern",
+        "showAllModels": "Alle Modelle anzeigen",
+        "allModels": "Alle",
+        "stateLabel": "Zustand",
+        "stateAll": "Alle herrenlosen",
+        "stateScrap": "Nur defekt (Schrott)",
+        "stateFunctional": "Nur funktional",
+        "inactivityLabel": "Min. Zeit ohne Interaktion",
+        "inactivityAny": "Jederzeit",
+        "inactivity6h": "> 6 Stunden",
+        "inactivity24h": "> 24 Stunden (1 Tag)",
+        "inactivity48h": "> 48 Stunden (2 Tage)",
+        "inactivity72h": "> 72 Stunden (3 Tage)",
+        "inactivity120h": "> 120 Stunden (5 Tage)",
+        "sectorLabel": "Sektor",
+        "allSectors": "Alle Sektoren",
+        "playerDistanceLabel": "Min. Spielerabstand (m)",
+        "searchLabel": "Suche ID / Modell / Sektor",
+        "hideNearbyPlayers": "Fahrzeuge mit Spieler näher als {{distance}}m ausblenden"
+      },
+      "map": {
+        "title": "Karte herrenloser Fahrzeuge",
+        "subtitle": "{{count}} Fahrzeug(e) • Mausrad zum Zoomen, Ziehen zum Verschieben",
+        "zoomIn": "Vergrößern",
+        "zoomOut": "Verkleinern",
+        "reset": "Zurücksetzen",
+        "selectedBtn": "Ausgewählt",
+        "selectBtn": "Auswählen",
+        "legendScrap": "Herrenlos defekt (Schrott)",
+        "legendFunctional": "Herrenlos funktional",
+        "legendSelected": "Zum Löschen ausgewählt"
+      },
+      "list": {
+        "showingCount": "{{count}} gefilterte Fahrzeug(e)",
+        "selectFiltered": "Gefilterte wählen",
+        "clearSelection": "Leeren",
+        "deleteSelected": "Ausgewählte löschen ({{count}})",
+        "loading": "SCUM.db wird gelesen...",
+        "empty": "Keine herrenlosen Fahrzeuge entsprechen den Filtern.",
+        "trunkItems": "{{count}} Item(s)",
+        "locateOnMap": "Auf Karte zeigen"
+      },
+      "badges": {
+        "scrap": "Defekt / Schrott",
+        "functional": "Funktional",
+        "scrapShort": "Schrott",
+        "functionalShort": "Funktional",
+        "playerNearby": "Spieler in Nähe ({{distance}}m) — durch Abstandsschutz gesichert"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "Bestätigung 1/2 — Auswahl prüfen",
+        "step2Title": "Bestätigung 2/2 — Endgültige manuelle Löschung",
+        "step1Desc": "Sie haben {{count}} herrenlose(s) Fahrzeug(e) zur dauerhaften Entfernung per DestroyVehicle ausgewählt.",
+        "nearbySkipNote": "{{count}} ausgewählte(s) Fahrzeug(e) haben einen Spieler näher als {{distance}}m und werden übersprungen.",
+        "recheckNote": "Vor DestroyVehicle prüft der Server Besitzstatus und Spielerabstand erneut.",
+        "cancel": "Abbrechen",
+        "proceedStep2": "Zur finalen Bestätigung (1/2)",
+        "step2Warning": "Diese Aktion kann NICHT rückgängig gemacht werden. Es werden {{count}} DestroyVehicle-Befehle gesendet.",
+        "typeInstruction": "Geben Sie {{keyword}} zur Bestätigung ein:",
+        "back": "Zurück",
+        "deleting": "Wird eingereiht...",
+        "finalBtn": "Endgültig löschen (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "Manuelle Bereinigung eingereiht",
+        "destroyed": "{{count}} DestroyVehicle-Befehl(e) eingereiht",
+        "skipped": "{{count}} durch Sicherheitsprüfung übersprungen"
+      },
+      "errors": {
+        "loadTitle": "Fahrzeuge konnten nicht geladen werden",
+        "limitTitle": "Auswahllimit",
+        "limitText": "Bitte maximal 200 Fahrzeuge pro manuellem Durchgang wählen.",
+        "destroyTitle": "Bereinigung fehlgeschlagen"
+      }
     }
   },
   "players": {
@@ -1065,7 +1162,9 @@
         "lockLocation": "Schloss-Pos.",
         "currentLocation": "Aktuelle Pos.",
         "locationUnavailable": "Nicht verfügbar",
-        "lastChange": "Letzte Aenderung",
+        "lastMovement": "Letzte Bewegung",
+        "movementUnavailable": "Nicht erfasst",
+        "lastChange": "Letztes Schloss/Besitzer",
         "functional": "Funktional",
         "nonFunctional": "Nicht funktional",
         "status": "Status",
@@ -1671,7 +1770,20 @@
           "duration": "Dauer (Sekunden)",
           "color": "Farbe (R-G-B)",
           "submit": "Benachrichtigung senden",
-          "help": "Fuer kurze Hinweise oder dringende Meldungen. Bitte Cooldown beachten, um Spam zu vermeiden."
+          "help": "Fuer kurze Hinweise oder dringende Meldungen. Bitte Cooldown beachten, um Spam zu vermeiden.",
+          "mode": "Zustellungsmodus",
+          "modeChat": "Ingame-Chat (SendChat)",
+          "modeAnnounce": "Bildschirmbanner (Announce)",
+          "chatColor": "Ingame-Chatfarbe",
+          "announceNoColorHint": "Announce zeigt sofort ein globales Banner auf dem Bildschirm (fester Standardstil, ohne benutzerdefinierte Chatfarbe).",
+          "chatColors": {
+            "0": "0 - Weiß (Standard)",
+            "2": "2 - Grün",
+            "3": "3 - Orange",
+            "4": "4 - Gelb",
+            "6": "6 - Cyan (Info)",
+            "7": "7 - Rot (Warnung)"
+          }
         },
         "admin": {
           "title": "Administrative Nachricht",

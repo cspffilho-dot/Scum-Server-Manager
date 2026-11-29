@@ -265,14 +265,14 @@
       "scheduleManual": "يدوي فقط",
       "scheduleModeLabel": "الجدولة",
       "searchKitsPlaceholder": "تصفية الأطقم...",
-      "sectionSubtitle": "إعداد ساحات Warzone بحدود مستطيلة وإنزالات عشوائية وتاكسي /warzone واقتصاد PvP وبطاقة Discord مباشرة (#events).",
+      "sectionSubtitle": "إعداد ساحات Warzone بحدود مستطيلة وإنزالات عشوائية وتاكسي /warzone واقتصاد PvP وبطاقة Discord مباشرة (#warzone).",
       "sectionTitle": "حدث Warzone",
       "sectorOverrideLabel": "القطاع (تلقائي/مخصص)",
       "sectorOverrideShort": "القطاع",
       "settingsDrawerTitle": "الإعدادات العامة والرسائل القابلة للتعديل",
       "settingsSavedMsg": "تم حفظ إعدادات ورسائل Warzone!",
       "startBtn": "بدء",
-      "startedMsg": "الساحة {{name}} نشطة الآن! يتم إنزال الأطقم الأولية ونشر البطاقة في #events.",
+      "startedMsg": "الساحة {{name}} نشطة الآن! يتم إنزال الأطقم الأولية ونشر البطاقة في #warzone.",
       "startedTitle": "بدأت Warzone",
       "stopBtn": "إنهاء",
       "stoppedMsg": "تم إنهاء {{name}} وتحديث بطاقة Discord.",
@@ -287,11 +287,131 @@
       "taxiPointNamePlaceholder": "اسم النقطة (مثال: حظيرة الشمال)",
       "topCornerLabel": "إحداثيات الزاوية العلوية",
       "unsavedChanges": "لديك تغييرات غير محفوظة في نقاط التاكسي أو الإنزال أو الأطقم",
-      "zoomArenaBtn": "تكبير الساحة"
+      "zoomArenaBtn": "تكبير الساحة",
+      "taxiCostLabel": "تكلفة التاكسي (عملات)",
+      "taxiFree": "مجاني",
+      "msgTaxiInsufficientFunds": "/warzone — رصيد غير كافٍ"
     },
     "kits": {
       "warzoneBadge": "Warzone",
       "warzoneTooltip": "مستخدم في Warzone: {{arenas}}"
+    },
+    "registry": {
+      "vehicle-cleanup": {
+        "title": "تنظيف المركبات",
+        "description": "خريطة تفاعلية وحذف يدوي بتأكيد مزدوج للمركبات التي لا تملك مالكاً."
+      }
+    },
+    "vehicleCleanup": {
+      "title": "تنظيف المركبات",
+      "subtitle": "افحص المركبات بدون مالك على خريطة SCUM، وصفّ حسب الطراز، واحذف المحدد يدوياً بتأكيد مزدوج.",
+      "safetyBannerTitle": "يدوي 100% • المركبات بدون مالك فقط",
+      "safetyBannerDesc": "يتم استبعاد المركبات المملوكة/المقفلة تلقائياً وإعادة التحقق منها على الخادم قبل تشغيل DestroyVehicle.",
+      "refresh": "تحديث الفحص",
+      "kpi": {
+        "totalWorld": "الإجمالي في العالم",
+        "ownedProtected": "مملوكة (محمية)",
+        "unownedTotal": "بدون مالك",
+        "unownedScrap": "معطلة (خردة)",
+        "selected": "محدد"
+      },
+      "filters": {
+        "modelsTitle": "تصفية الخريطة والقائمة حسب الطراز",
+        "showAllModels": "عرض كل الطرازات",
+        "allModels": "الكل",
+        "stateLabel": "الحالة",
+        "stateAll": "الكل بدون مالك",
+        "stateScrap": "المعطلة (خردة) فقط",
+        "stateFunctional": "الصالحة فقط",
+        "inactivityLabel": "أقل مدة بدون تفاعل",
+        "inactivityAny": "أي وقت",
+        "inactivity6h": "> 6 ساعات",
+        "inactivity24h": "> 24 ساعة (يوم واحد)",
+        "inactivity48h": "> 48 ساعة (يومان)",
+        "inactivity72h": "> 72 ساعة (3 أيام)",
+        "inactivity120h": "> 120 ساعة (5 أيام)",
+        "sectorLabel": "القطاع",
+        "allSectors": "كل القطاعات",
+        "playerDistanceLabel": "أقل مسافة للاعب (م)",
+        "searchLabel": "بحث بالمعرّف / الطراز / القطاع",
+        "hideNearbyPlayers": "إخفاء المركبات التي يوجد لاعب أقرب من {{distance}}م إليها"
+      },
+      "map": {
+        "title": "خريطة المركبات بدون مالك",
+        "subtitle": "{{count}} مركبة • مرّر للتكبير واسحب للتحريك",
+        "zoomIn": "تكبير",
+        "zoomOut": "تصغير",
+        "reset": "إعادة ضبط",
+        "selectedBtn": "محدد",
+        "selectBtn": "تحديد",
+        "legendScrap": "بدون مالك معطلة (خردة)",
+        "legendFunctional": "بدون مالك صالحة",
+        "legendSelected": "محدد للحذف"
+      },
+      "list": {
+        "showingCount": "{{count}} مركبة مصفّاة",
+        "selectFiltered": "تحديد المصفّى",
+        "clearSelection": "مسح",
+        "deleteSelected": "حذف المحدد ({{count}})",
+        "loading": "جاري فحص SCUM.db...",
+        "empty": "لا توجد مركبات بدون مالك مطابقة للفلاتر الحالية.",
+        "trunkItems": "{{count}} عنصر",
+        "locateOnMap": "تحديد على الخريطة"
+      },
+      "badges": {
+        "scrap": "معطلة / خردة",
+        "functional": "صالحة",
+        "scrapShort": "خردة",
+        "functionalShort": "صالحة",
+        "playerNearby": "لاعب قريب ({{distance}}م) — محمية بحد المسافة"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "تأكيد 1/2 — مراجعة المركبات المحددة",
+        "step2Title": "تأكيد 2/2 — الحذف اليدوي النهائي",
+        "step1Desc": "لقد حددت {{count}} مركبة بدون مالك للحذف الدائم عبر DestroyVehicle.",
+        "nearbySkipNote": "{{count}} مركبة محددة بجانبها لاعب أقرب من {{distance}}م وسيتم تجاوزها بأمان.",
+        "recheckNote": "قبل تنفيذ DestroyVehicle، يعيد الخادم فحص الملكية وقرب اللاعبين.",
+        "cancel": "إلغاء",
+        "proceedStep2": "مراجعة التأكيد النهائي (1/2)",
+        "step2Warning": "لا يمكن التراجع عن هذا الإجراء. سيتم إرسال {{count}} أمر DestroyVehicle للمركبات المؤكد أنها بدون مالك.",
+        "typeInstruction": "اكتب {{keyword}} أدناه للتأكيد:",
+        "back": "رجوع",
+        "deleting": "جاري إرسال الأوامر...",
+        "finalBtn": "تأكيد الحذف النهائي (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "تمت جدولة التنظيف اليدوي",
+        "destroyed": "تمت إضافة {{count}} أمر DestroyVehicle",
+        "skipped": "تم تجاوز {{count}} بواسطة فحوصات أمان الخادم"
+      },
+      "errors": {
+        "loadTitle": "فشل تحميل المركبات",
+        "limitTitle": "حد التحديد",
+        "limitText": "يرجى تحديد 200 مركبة كحد أقصى في كل دفعة يدوية.",
+        "destroyTitle": "فشل التنظيف"
+      }
+    }
+  },
+  "server": {
+    "notifications": {
+      "forms": {
+        "custom": {
+          "mode": "وضع الإرسال",
+          "modeChat": "دردشة اللعبة (SendChat)",
+          "modeAnnounce": "لافتة الشاشة (Announce)",
+          "chatColor": "لون الدردشة داخل اللعبة",
+          "announceNoColorHint": "يعرض وضع Announce تنبيهًا فوريًا على الشاشة (نمط افتراضي ثابت بدون لون دردشة مخصص).",
+          "chatColors": {
+            "0": "0 - أبيض (افتراضي)",
+            "2": "2 - أخضر",
+            "3": "3 - برتقالي",
+            "4": "4 - أصفر",
+            "6": "6 - سماوي (معلومات)",
+            "7": "7 - أحمر (تنبيه)"
+          }
+        }
+      }
     }
   }
 }

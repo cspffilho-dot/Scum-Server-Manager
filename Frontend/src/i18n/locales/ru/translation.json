@@ -265,14 +265,14 @@
       "scheduleManual": "Только вручную",
       "scheduleModeLabel": "Расписание",
       "searchKitsPlaceholder": "Фильтр наборов...",
-      "sectionSubtitle": "Настраивайте арены Warzone с прямоугольной зоной, случайными дропами, такси /warzone, PvP-экономикой и карточкой в Discord (#events).",
+      "sectionSubtitle": "Настраивайте арены Warzone с прямоугольной зоной, случайными дропами, такси /warzone, PvP-экономикой и карточкой в Discord (#warzone).",
       "sectionTitle": "Событие Warzone",
       "sectorOverrideLabel": "Сектор (авто/вручную)",
       "sectorOverrideShort": "Сектор",
       "settingsDrawerTitle": "Глобальные настройки и редактируемые сообщения Warzone",
       "settingsSavedMsg": "Настройки и сообщения Warzone сохранены!",
       "startBtn": "Запуск",
-      "startedMsg": "Арена {{name}} запущена! Начальные наборы сбрасываются, карточка опубликована в #events.",
+      "startedMsg": "Арена {{name}} запущена! Начальные наборы сбрасываются, карточка опубликована в #warzone.",
       "startedTitle": "Warzone запущена",
       "stopBtn": "Стоп",
       "stoppedMsg": "Арена {{name}} завершена, карточка Discord обновлена.",
@@ -287,11 +287,131 @@
       "taxiPointNamePlaceholder": "Название точки (напр.: Северный ангар)",
       "topCornerLabel": "Координата верхнего угла",
       "unsavedChanges": "Есть несохранённые изменения",
-      "zoomArenaBtn": "Приблизить"
+      "zoomArenaBtn": "Приблизить",
+      "taxiCostLabel": "Цена такси (монеты)",
+      "taxiFree": "Бесплатно",
+      "msgTaxiInsufficientFunds": "/warzone — Недостаточно средств"
     },
     "kits": {
       "warzoneBadge": "Warzone",
       "warzoneTooltip": "Используется в Warzone: {{arenas}}"
+    },
+    "registry": {
+      "vehicle-cleanup": {
+        "title": "Очистка транспорта",
+        "description": "Интерактивная карта и ручное удаление бесхозного транспорта с двойным подтверждением."
+      }
+    },
+    "vehicleCleanup": {
+      "title": "Очистка транспорта",
+      "subtitle": "Просматривайте бесхозный транспорт на карте SCUM, фильтруйте по модели и удаляйте вручную с двойным подтверждением.",
+      "safetyBannerTitle": "100% Вручную • Только бесхозный транспорт",
+      "safetyBannerDesc": "Транспорт с владельцем или замком автоматически исключается и повторно проверяется на сервере перед DestroyVehicle.",
+      "refresh": "Обновить скан",
+      "kpi": {
+        "totalWorld": "Всего в мире",
+        "ownedProtected": "С владельцем (защищены)",
+        "unownedTotal": "Бесхозные",
+        "unownedScrap": "Неисправные (хлам)",
+        "selected": "Выбрано"
+      },
+      "filters": {
+        "modelsTitle": "Фильтр карты и списка по модели",
+        "showAllModels": "Показать все модели",
+        "allModels": "Все",
+        "stateLabel": "Состояние",
+        "stateAll": "Все бесхозные",
+        "stateScrap": "Только неисправные (хлам)",
+        "stateFunctional": "Только исправные",
+        "inactivityLabel": "Мин. время без взаимодействия",
+        "inactivityAny": "Любое время",
+        "inactivity6h": "> 6 часов",
+        "inactivity24h": "> 24 часов (1 день)",
+        "inactivity48h": "> 48 часов (2 дня)",
+        "inactivity72h": "> 72 часов (3 дня)",
+        "inactivity120h": "> 120 часов (5 дней)",
+        "sectorLabel": "Сектор",
+        "allSectors": "Все сектора",
+        "playerDistanceLabel": "Мин. дистанция до игрока (м)",
+        "searchLabel": "Поиск ID / Модель / Сектор",
+        "hideNearbyPlayers": "Скрыть транспорт с игроком ближе {{distance}}м"
+      },
+      "map": {
+        "title": "Карта бесхозного транспорта",
+        "subtitle": "{{count}} машин(ы) на карте • Колесо — зум, перетаскивание — обзор",
+        "zoomIn": "Приблизить",
+        "zoomOut": "Отдалить",
+        "reset": "Сбросить карту",
+        "selectedBtn": "Выбрано",
+        "selectBtn": "Выбрать",
+        "legendScrap": "Бесхозный неисправный (хлам)",
+        "legendFunctional": "Бесхозный исправный",
+        "legendSelected": "Выбрано для удаления"
+      },
+      "list": {
+        "showingCount": "Отфильтровано: {{count}}",
+        "selectFiltered": "Выбрать отфильтрованные",
+        "clearSelection": "Очистить",
+        "deleteSelected": "Удалить выбранные ({{count}})",
+        "loading": "Сканирование SCUM.db...",
+        "empty": "Бесхозный транспорт по текущим фильтрам не найден.",
+        "trunkItems": "{{count}} предм.",
+        "locateOnMap": "Показать на карте"
+      },
+      "badges": {
+        "scrap": "Неисправный / Хлам",
+        "functional": "Исправный",
+        "scrapShort": "Хлам",
+        "functionalShort": "Исправ.",
+        "playerNearby": "Игрок рядом ({{distance}}м) — защищено ограничением дистанции"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "Подтверждение 1/2 — Проверка выбранного",
+        "step2Title": "Подтверждение 2/2 — Окончательное удаление",
+        "step1Desc": "Вы выбрали {{count}} бесхозных машин(ы) для безвозвратного удаления через DestroyVehicle.",
+        "nearbySkipNote": "У {{count}} выбранных машин игрок ближе {{distance}}м — они будут безопасно пропущены сервером.",
+        "recheckNote": "Перед выполнением DestroyVehicle сервер повторно проверяет владельца и близость игроков.",
+        "cancel": "Отмена",
+        "proceedStep2": "К финальному подтверждению (1/2)",
+        "step2Warning": "Это действие НЕОБРАТИМО. Будет отправлено {{count}} команд(ы) DestroyVehicle для проверенных бесхозных машин.",
+        "typeInstruction": "Введите {{keyword}} ниже для подтверждения:",
+        "back": "Назад",
+        "deleting": "Отправка команд...",
+        "finalBtn": "Подтвердить удаление (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "Ручная очистка поставлена в очередь",
+        "destroyed": "Команд DestroyVehicle в очереди: {{count}}",
+        "skipped": "Пропущено защитой сервера: {{count}}"
+      },
+      "errors": {
+        "loadTitle": "Не удалось загрузить транспорт",
+        "limitTitle": "Лимит выбора",
+        "limitText": "Выберите не более 200 машин за один ручной запуск.",
+        "destroyTitle": "Ошибка очистки"
+      }
+    }
+  },
+  "server": {
+    "notifications": {
+      "forms": {
+        "custom": {
+          "mode": "Режим отправки",
+          "modeChat": "Игровой чат (SendChat)",
+          "modeAnnounce": "Баннер на экране (Announce)",
+          "chatColor": "Цвет игрового чата",
+          "announceNoColorHint": "Режим Announce сразу показывает глобальный баннер на экране (фиксированный стиль, без выбора цвета чата).",
+          "chatColors": {
+            "0": "0 - Белый (по умолчанию)",
+            "2": "2 - Зелёный",
+            "3": "3 - Оранжевый",
+            "4": "4 - Жёлтый",
+            "6": "6 - Голубой (инфо)",
+            "7": "7 - Красный (тревога)"
+          }
+        }
+      }
     }
   }
 }

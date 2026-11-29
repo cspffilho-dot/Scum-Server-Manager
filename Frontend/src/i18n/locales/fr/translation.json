@@ -70,6 +70,10 @@
       "integrations": {
         "title": "Intégrations",
         "description": "Gérer les intégrations publiques (API keys) pour des bots/systèmes externes."
+      },
+      "vehicle-cleanup": {
+        "title": "Nettoyage des Véhicules",
+        "description": "Carte interactive et suppression manuelle à double confirmation des véhicules sans propriétaire."
       }
     },
     "sections": {
@@ -770,14 +774,14 @@
       "scheduleManual": "Manuel uniquement",
       "scheduleModeLabel": "Planification",
       "searchKitsPlaceholder": "Filtrer les kits...",
-      "sectionSubtitle": "Configurez des arènes Warzone avec zone rectangulaire, largages aléatoires, taxi /warzone anti-proximité, économie PvP et carte Discord en direct (#events).",
+      "sectionSubtitle": "Configurez des arènes Warzone avec zone rectangulaire, largages aléatoires, taxi /warzone anti-proximité, économie PvP et carte Discord en direct (#warzone).",
       "sectionTitle": "Événement Warzone",
       "sectorOverrideLabel": "Secteur (auto/perso)",
       "sectorOverrideShort": "Secteur",
       "settingsDrawerTitle": "Paramètres globaux et messages modifiables Warzone",
       "settingsSavedMsg": "Paramètres et messages Warzone enregistrés !",
       "startBtn": "Démarrer",
-      "startedMsg": "{{name}} est active ! Les kits initiaux arrivent et la carte est publiée dans #events.",
+      "startedMsg": "{{name}} est active ! Les kits initiaux arrivent et la carte est publiée dans #warzone.",
       "startedTitle": "Warzone démarrée",
       "stopBtn": "Arrêter",
       "stoppedMsg": "{{name}} est terminée et la carte Discord a été mise à jour.",
@@ -792,7 +796,100 @@
       "taxiPointNamePlaceholder": "Nom du point (ex : Hangar Nord)",
       "topCornerLabel": "Coordonnée du coin supérieur",
       "unsavedChanges": "Vous avez des modifications non enregistrées",
-      "zoomArenaBtn": "Zoom Arène"
+      "zoomArenaBtn": "Zoom Arène",
+      "taxiCostLabel": "Coût Taxi (coins)",
+      "taxiFree": "Gratuit",
+      "msgTaxiInsufficientFunds": "/warzone — Solde Insuffisant"
+    },
+    "vehicleCleanup": {
+      "title": "Nettoyage des Véhicules",
+      "subtitle": "Inspectez les véhicules sans propriétaire sur la carte SCUM, filtrez par modèle et supprimez manuellement avec double confirmation.",
+      "safetyBannerTitle": "100% Manuel • Véhicules Sans Propriétaire Uniquement",
+      "safetyBannerDesc": "Les véhicules verrouillés ou appartenant à un joueur sont exclus et revérifiés côté serveur avant DestroyVehicle.",
+      "refresh": "Actualiser",
+      "kpi": {
+        "totalWorld": "Total sur la Carte",
+        "ownedProtected": "Avec Proprio (Protégés)",
+        "unownedTotal": "Sans Propriétaire",
+        "unownedScrap": "Hors Service (Épaves)",
+        "selected": "Sélectionnés"
+      },
+      "filters": {
+        "modelsTitle": "Filtrer Carte et Liste par Modèle",
+        "showAllModels": "Tous les modèles",
+        "allModels": "Tous",
+        "stateLabel": "État",
+        "stateAll": "Tous sans propriétaire",
+        "stateScrap": "Hors service (épaves) uniquement",
+        "stateFunctional": "Fonctionnels uniquement",
+        "inactivityLabel": "Temps Min. Sans Interaction",
+        "inactivityAny": "Tout temps",
+        "inactivity6h": "> 6 heures",
+        "inactivity24h": "> 24 heures (1 jour)",
+        "inactivity48h": "> 48 heures (2 jours)",
+        "inactivity72h": "> 72 heures (3 jours)",
+        "inactivity120h": "> 120 heures (5 jours)",
+        "sectorLabel": "Secteur",
+        "allSectors": "Tous les secteurs",
+        "playerDistanceLabel": "Distance Min. Joueur (m)",
+        "searchLabel": "Rechercher ID / Modèle / Secteur",
+        "hideNearbyPlayers": "Masquer les véhicules avec un joueur à moins de {{distance}}m"
+      },
+      "map": {
+        "title": "Carte des Véhicules Sans Propriétaire",
+        "subtitle": "{{count}} véhicule(s) affiché(s) • Molette pour zoomer, glisser pour déplacer",
+        "zoomIn": "Zoomer",
+        "zoomOut": "Dézoomer",
+        "reset": "Réinitialiser",
+        "selectedBtn": "Sélectionné",
+        "selectBtn": "Sélectionner",
+        "legendScrap": "Sans proprio hors service (épave)",
+        "legendFunctional": "Sans proprio fonctionnel",
+        "legendSelected": "Sélectionné pour suppression"
+      },
+      "list": {
+        "showingCount": "{{count}} véhicule(s) filtré(s)",
+        "selectFiltered": "Sélectionner filtrés",
+        "clearSelection": "Effacer",
+        "deleteSelected": "Supprimer sélection ({{count}})",
+        "loading": "Analyse de SCUM.db...",
+        "empty": "Aucun véhicule sans propriétaire ne correspond aux filtres.",
+        "trunkItems": "{{count}} objet(s)",
+        "locateOnMap": "Localiser sur la carte"
+      },
+      "badges": {
+        "scrap": "Hors service / Épave",
+        "functional": "Fonctionnel",
+        "scrapShort": "Épave",
+        "functionalShort": "Fonctionnel",
+        "playerNearby": "Joueur proche ({{distance}}m) — protégé par limite de distance"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "Confirmation 1/2 — Vérifier les Véhicules",
+        "step2Title": "Confirmation 2/2 — Suppression Manuelle Définitive",
+        "step1Desc": "Vous avez sélectionné {{count}} véhicule(s) sans propriétaire pour suppression via DestroyVehicle.",
+        "nearbySkipNote": "{{count}} véhicule(s) ont un joueur à moins de {{distance}}m et seront ignorés par le serveur.",
+        "recheckNote": "Avant d'exécuter DestroyVehicle, le serveur revérifie la propriété et la proximité des joueurs.",
+        "cancel": "Annuler",
+        "proceedStep2": "Passer à la confirmation finale (1/2)",
+        "step2Warning": "Action IRRÉVERSIBLE. {{count}} commande(s) DestroyVehicle seront envoyées pour des véhicules vérifiés sans propriétaire.",
+        "typeInstruction": "Tapez {{keyword}} ci-dessous pour confirmer :",
+        "back": "Retour",
+        "deleting": "Envoi des commandes...",
+        "finalBtn": "Confirmer la Suppression Définitive (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "Nettoyage Manuel Planifié",
+        "destroyed": "{{count}} commande(s) DestroyVehicle mise(s) en file",
+        "skipped": "{{count}} ignoré(s) par sécurité serveur"
+      },
+      "errors": {
+        "loadTitle": "Échec du chargement des véhicules",
+        "limitTitle": "Limite de sélection",
+        "limitText": "Sélectionnez au maximum 200 véhicules par lot manuel.",
+        "destroyTitle": "Échec du nettoyage"
+      }
     }
   },
   "players": {
@@ -1060,7 +1157,9 @@
         "lockLocation": "Pos. serrure",
         "currentLocation": "Pos. actuelle",
         "locationUnavailable": "Indisponible",
-        "lastChange": "Dernier changement",
+        "lastMovement": "Dernier mouvement",
+        "movementUnavailable": "Non enregistré",
+        "lastChange": "Dernière serrure/proprio",
         "functional": "Fonctionnel",
         "nonFunctional": "Non fonctionnel",
         "status": "Statut",
@@ -1701,7 +1800,20 @@
           "duration": "Durée (secondes)",
           "color": "Couleur (R-G-B)",
           "submit": "Envoyer la notification",
-          "help": "À utiliser pour des annonces ponctuelles ou urgentes. Respectez le délai configuré pour éviter le spam."
+          "help": "À utiliser pour des annonces ponctuelles ou urgentes. Respectez le délai configuré pour éviter le spam.",
+          "mode": "Mode d'envoi",
+          "modeChat": "Chat en jeu (SendChat)",
+          "modeAnnounce": "Bannière à l'écran (Announce)",
+          "chatColor": "Couleur du chat en jeu",
+          "announceNoColorHint": "Announce affiche une bannière globale instantanée à l'écran (style fixe par défaut, sans couleur personnalisée).",
+          "chatColors": {
+            "0": "0 - Blanc (Par défaut)",
+            "2": "2 - Vert",
+            "3": "3 - Orange",
+            "4": "4 - Jaune",
+            "6": "6 - Cyan (Info)",
+            "7": "7 - Rouge (Alerte)"
+          }
         },
         "admin": {
           "title": "Message administratif",

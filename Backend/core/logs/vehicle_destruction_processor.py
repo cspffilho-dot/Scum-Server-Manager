@@ -359,26 +359,88 @@ class VehicleDestructionProcessor:
                     ),
                 )
                 loc = parsed_data.get('location') or {}
+                lx, ly, lz = loc.get('x'), loc.get('y'), loc.get('z')
+                has_valid_loc = (
+                    lx is not None
+                    and ly is not None
+                    and lz is not None
+                    and not (abs(float(lx)) < 1e-6 and abs(float(ly)) < 1e-6 and abs(float(lz)) < 1e-6)
+                )
+                ts_val = parsed_data.get('timestamp')
+                event_ts_utc = (
+                    ts_val.strftime('%Y-%m-%d %H:%M:%S')
+                    if isinstance(ts_val, datetime)
+                    else None
+                )
                 try:
-                    cursor.execute(
-                        """
-                        UPDATE vehicle_current_ownership
-                        SET status = ?,
-                            current_location_x = COALESCE(?, current_location_x),
-                            current_location_y = COALESCE(?, current_location_y),
-                            current_location_z = COALESCE(?, current_location_z),
-                            current_location_updated_at = CURRENT_TIMESTAMP,
-                            updated_at = CURRENT_TIMESTAMP
-                        WHERE vehicle_entity_id = ?
-                        """,
-                        (
-                            parsed_data['status'],
-                            loc.get('x'),
-                            loc.get('y'),
-                            loc.get('z'),
-                            parsed_data['vehicle_id'],
-                        ),
-                    )
+                    if has_valid_loc:
+                        lx_f, ly_f, lz_f = float(lx), float(ly), float(lz)
+                        cursor.execute(
+                            """
+                            UPDATE vehicle_current_ownership
+                            SET status = ?,
+                                current_location_x = CASE
+                                    WHEN current_location_x IS NULL
+                                      OR current_location_y IS NULL
+                                      OR current_location_z IS NULL
+                                      OR ABS(current_location_x - ?) > 100.0
+                                      OR ABS(current_location_y - ?) > 100.0
+                                      OR ABS(current_location_z - ?) > 100.0
+                                    THEN ?
+                                    ELSE current_location_x
+                                END,
+                                current_location_y = CASE
+                                    WHEN current_location_x IS NULL
+                                      OR current_location_y IS NULL
+                                      OR current_location_z IS NULL
+                                      OR ABS(current_location_x - ?) > 100.0
+                                      OR ABS(current_location_y - ?) > 100.0
+                                      OR ABS(current_location_z - ?) > 100.0
+                                    THEN ?
+                                    ELSE current_location_y
+                                END,
+                                current_location_z = CASE
+                                    WHEN current_location_x IS NULL
+                                      OR current_location_y IS NULL
+                                      OR current_location_z IS NULL
+                                      OR ABS(current_location_x - ?) > 100.0
+                                      OR ABS(current_location_y - ?) > 100.0
+                                      OR ABS(current_location_z - ?) > 100.0
+                                    THEN ?
+                                    ELSE current_location_z
+                                END,
+                                current_location_updated_at = CASE
+                                    WHEN current_location_x IS NULL
+                                      OR current_location_y IS NULL
+                                      OR current_location_z IS NULL
+                                      OR ABS(current_location_x - ?) > 100.0
+                                      OR ABS(current_location_y - ?) > 100.0
+                                      OR ABS(current_location_z - ?) > 100.0
+                                    THEN COALESCE(?, CURRENT_TIMESTAMP)
+                                    ELSE current_location_updated_at
+                                END,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE vehicle_entity_id = ?
+                            """,
+                            (
+                                parsed_data['status'],
+                                lx_f, ly_f, lz_f, lx_f,
+                                lx_f, ly_f, lz_f, ly_f,
+                                lx_f, ly_f, lz_f, lz_f,
+                                lx_f, ly_f, lz_f, event_ts_utc,
+                                parsed_data['vehicle_id'],
+                            ),
+                        )
+                    else:
+                        cursor.execute(
+                            """
+                            UPDATE vehicle_current_ownership
+                            SET status = ?,
+                                updated_at = CURRENT_TIMESTAMP
+                            WHERE vehicle_entity_id = ?
+                            """,
+                            (parsed_data['status'], parsed_data['vehicle_id']),
+                        )
                 except sqlite3.OperationalError:
                     cursor.execute(
                         "UPDATE vehicle_current_ownership SET status = ? WHERE vehicle_entity_id = ?",

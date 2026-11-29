@@ -27,18 +27,27 @@ export interface NotificationsStatusResponse {
   timestamp?: number;
 }
 
+export type QuickNotificationMode = 'chat' | 'announce';
+export type ScumChatColorCode = 0 | 2 | 3 | 4 | 6 | 7;
+
 export interface SendNotificationRequest {
   message: string;
-  duration: number;
-  color: string;
+  send_mode?: QuickNotificationMode;
+  chat_color?: ScumChatColorCode;
+  duration?: number;
+  color?: string;
 }
 
 export interface NotificationSendData {
   message: string;
-  color: string;
-  duration: number;
+  send_mode?: string;
+  chat_color?: number;
+  delivered_via?: string;
+  recipients?: number | null;
+  color?: string;
+  duration?: number;
   time: string;
-  path: string;
+  path?: string;
 }
 
 export interface SendNotificationResponse {

@@ -2173,7 +2173,9 @@ class DatabaseManager:
     ) -> int:
         """
         Atualizar localização atual (current_location_x/y/z) de múltiplos veículos em lote.
-        Só executa UPDATE quando a posição mudou mais de 0.5 unidade (ou era NULL) ou quando is_vehicle_functional mudou.
+        Usa limiar de 100.0 cm (1 metro) para evitar falsos positivos de física/restart e
+        só altera current_location_updated_at quando a posição realmente muda (não ao mudar
+        apenas is_vehicle_functional).
         """
         if not vehicle_locations_map:
             return 0
@@ -2193,7 +2195,10 @@ class DatabaseManager:
                         lx_f = float(lx)
                         ly_f = float(ly)
                         lz_f = float(lz)
+                        if abs(lx_f) < 1e-6 and abs(ly_f) < 1e-6 and abs(lz_f) < 1e-6:
+                            continue
                         func_i = int(func) if func is not None else None
+                        ts_override = loc_data.get("timestamp")
 
                         cursor = conn.execute(
                             """
@@ -2201,7 +2206,16 @@ class DatabaseManager:
                             SET current_location_x = ?,
                                 current_location_y = ?,
                                 current_location_z = ?,
-                                current_location_updated_at = CURRENT_TIMESTAMP,
+                                current_location_updated_at = CASE
+                                    WHEN current_location_x IS NULL
+                                      OR current_location_y IS NULL
+                                      OR current_location_z IS NULL
+                                      OR ABS(current_location_x - ?) > 100.0
+                                      OR ABS(current_location_y - ?) > 100.0
+                                      OR ABS(current_location_z - ?) > 100.0
+                                    THEN COALESCE(?, CURRENT_TIMESTAMP)
+                                    ELSE current_location_updated_at
+                                END,
                                 is_vehicle_functional = COALESCE(?, is_vehicle_functional),
                                 updated_at = CURRENT_TIMESTAMP
                             WHERE vehicle_entity_id = ?
@@ -2209,9 +2223,9 @@ class DatabaseManager:
                                   current_location_x IS NULL
                                   OR current_location_y IS NULL
                                   OR current_location_z IS NULL
-                                  OR ABS(current_location_x - ?) > 0.5
-                                  OR ABS(current_location_y - ?) > 0.5
-                                  OR ABS(current_location_z - ?) > 0.5
+                                  OR ABS(current_location_x - ?) > 100.0
+                                  OR ABS(current_location_y - ?) > 100.0
+                                  OR ABS(current_location_z - ?) > 100.0
                                   OR (? IS NOT NULL AND is_vehicle_functional IS NOT ?)
                               )
                             """,
@@ -2219,6 +2233,10 @@ class DatabaseManager:
                                 lx_f,
                                 ly_f,
                                 lz_f,
+                                lx_f,
+                                ly_f,
+                                lz_f,
+                                ts_override,
                                 func_i,
                                 int(vehicle_entity_id),
                                 lx_f,

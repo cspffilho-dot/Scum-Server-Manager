@@ -56,43 +56,30 @@ import {
   resetNotificationCooldowns,
   createRestartNotifications,
   type NotificationsStatusData,
-  type AdminTemplate
+  type AdminTemplate,
+  type QuickNotificationMode,
+  type ScumChatColorCode
 } from '@/services/notifications';
 import { alert as showAlert } from '@/lib/alert';
 import { authService } from '@/services/auth';
 
 type SchedulerTab = 'status' | 'config' | 'logs';
 
-type ColorSwatch = {
-  key: 'white' | 'red' | 'yellow' | 'green' | 'blue' | 'purple' | 'orange';
-  rgbDash: string;
+type ScumChatColorOption = {
+  code: ScumChatColorCode;
   hex: string;
+  labelKey: string;
+  defaultLabel: string;
 };
 
-const COLOR_SWATCHES: ColorSwatch[] = [
-  { key: 'white', rgbDash: '255-255-255', hex: '#ffffff' },
-  { key: 'red', rgbDash: '255-0-0', hex: '#ff0000' },
-  { key: 'yellow', rgbDash: '255-255-0', hex: '#ffff00' },
-  { key: 'green', rgbDash: '0-255-0', hex: '#00ff00' },
-  { key: 'blue', rgbDash: '0-0-255', hex: '#0000ff' },
-  { key: 'purple', rgbDash: '128-0-128', hex: '#800080' },
-  { key: 'orange', rgbDash: '255-165-0', hex: '#ffa500' },
+const SCUM_CHAT_COLORS: ScumChatColorOption[] = [
+  { code: 6, hex: '#22d3ee', labelKey: 'server.notifications.forms.custom.chatColors.6', defaultLabel: '6 - Cyan (Info)' },
+  { code: 2, hex: '#4ade80', labelKey: 'server.notifications.forms.custom.chatColors.2', defaultLabel: '2 - Green' },
+  { code: 4, hex: '#facc15', labelKey: 'server.notifications.forms.custom.chatColors.4', defaultLabel: '4 - Yellow' },
+  { code: 3, hex: '#fb923c', labelKey: 'server.notifications.forms.custom.chatColors.3', defaultLabel: '3 - Orange' },
+  { code: 7, hex: '#ef4444', labelKey: 'server.notifications.forms.custom.chatColors.7', defaultLabel: '7 - Red (Alert)' },
+  { code: 0, hex: '#ffffff', labelKey: 'server.notifications.forms.custom.chatColors.0', defaultLabel: '0 - White' },
 ];
-
-function rgbDashToCssColor(value: string): string {
-  const known = COLOR_SWATCHES.find((x) => x.rgbDash === value);
-  if (known) return known.hex;
-  const parts = value
-    .split('-')
-    .map((x) => Number(x.trim()))
-    .filter((n) => Number.isFinite(n));
-  if (parts.length === 3) {
-    const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
-    const [r, g, b] = parts;
-    return `rgb(${clamp(r)}, ${clamp(g)}, ${clamp(b)})`;
-  }
-  return '#ffffff';
-}
 
 export default function Server() {
   const { t, i18n } = useTranslation();
@@ -155,10 +142,14 @@ export default function Server() {
     'custom'
   );
   const [notificationsError, setNotificationsError] = useState<string | null>(null);
-  const [customNotificationForm, setCustomNotificationForm] = useState({
+  const [customNotificationForm, setCustomNotificationForm] = useState<{
+    message: string;
+    send_mode: QuickNotificationMode;
+    chat_color: ScumChatColorCode;
+  }>({
     message: '',
-    duration: 15,
-    color: '255-255-255',
+    send_mode: 'chat',
+    chat_color: 6,
   });
   const [adminNotificationForm, setAdminNotificationForm] = useState({
     type: '',
@@ -351,46 +342,13 @@ export default function Server() {
       return;
     }
 
-    if (!Number.isInteger(customNotificationForm.duration) || customNotificationForm.duration <= 0) {
-      showAlert({
-        title: t('server.actions.error'),
-        text: t('server.notifications.validation.durationInvalid'),
-        icon: 'error',
-      });
-      return;
-    }
-
-    const colorMatch = customNotificationForm.color.match(/^(\d{1,3})-(\d{1,3})-(\d{1,3})$/);
-    if (!colorMatch) {
-      showAlert({
-        title: t('server.actions.error'),
-        text: t('server.notifications.validation.colorInvalid'),
-        icon: 'error',
-      });
-      return;
-    }
-
-    const colorValid = colorMatch.slice(1).every(value => {
-      const num = Number(value);
-      return num >= 0 && num <= 255;
-    });
-
-    if (!colorValid) {
-      showAlert({
-        title: t('server.actions.error'),
-        text: t('server.notifications.validation.colorInvalid'),
-        icon: 'error',
-      });
-      return;
-    }
-
     setNotificationsLoading(prev => ({ ...prev, custom: true }));
 
     try {
       const response = await sendNotification({
         message: customNotificationForm.message.trim(),
-        duration: customNotificationForm.duration,
-        color: customNotificationForm.color,
+        send_mode: customNotificationForm.send_mode,
+        chat_color: customNotificationForm.chat_color,
       });
 
       if (response.success) {
@@ -1735,64 +1693,81 @@ export default function Server() {
                 />
               </label>
               <div className="grid sm:grid-cols-2 gap-3">
-                <label className="text-xs text-white/60">
-                  {t('server.notifications.forms.custom.duration')}
-                  <input
-                    type="number"
-                    min={1}
+                <label className="text-xs text-white/60 block">
+                  {t('server.notifications.forms.custom.mode', { defaultValue: 'Delivery Mode' })}
+                  <select
                     className="mt-1 w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:ring-2 focus:ring-scum-panel"
-                    value={customNotificationForm.duration}
+                    value={customNotificationForm.send_mode}
                     onChange={(e) =>
                       setCustomNotificationForm(prev => ({
                         ...prev,
-                        duration: Number(e.target.value),
+                        send_mode: e.target.value as QuickNotificationMode,
                       }))
                     }
-                  />
+                  >
+                    <option value="chat">
+                      {t('server.notifications.forms.custom.modeChat', { defaultValue: 'In-Game Chat (SendChat)' })}
+                    </option>
+                    <option value="announce">
+                      {t('server.notifications.forms.custom.modeAnnounce', { defaultValue: 'Screen Banner (Announce)' })}
+                    </option>
+                  </select>
                 </label>
-                <label className="text-xs text-white/60">
-                  {t('server.notifications.forms.custom.color')}
-                  <div className="mt-1 flex flex-wrap items-center gap-2">
-                    {COLOR_SWATCHES.map((sw) => {
-                      const selected = customNotificationForm.color === sw.rgbDash;
-                      return (
-                        <button
-                          key={sw.key}
-                          type="button"
-                          onClick={() =>
-                            setCustomNotificationForm((prev) => ({ ...prev, color: sw.rgbDash }))
-                          }
-                          className={
-                            selected
-                              ? 'h-7 w-7 rounded border-2 border-scum-orange shadow'
-                              : 'h-7 w-7 rounded border border-white/15 hover:border-white/30'
-                          }
-                          style={{ backgroundColor: sw.hex }}
-                          title={sw.rgbDash}
-                          aria-label={t('server.notifications.forms.custom.color')}
-                        />
-                      );
-                    })}
-                    <div className="ml-1 inline-flex items-center gap-2 text-xs text-white/50">
-                      <span
-                        className="inline-block h-4 w-4 rounded border border-white/20"
-                        style={{ backgroundColor: rgbDashToCssColor(customNotificationForm.color) }}
-                        aria-label={t('server.notifications.forms.custom.color')}
-                        title={customNotificationForm.color}
-                      />
-                      <span className="tabular-nums">{customNotificationForm.color}</span>
+
+                {customNotificationForm.send_mode === 'chat' ? (
+                  <div className="text-xs text-white/60">
+                    <span className="block">
+                      {t('server.notifications.forms.custom.chatColor', { defaultValue: 'In-Game Chat Color' })}
+                    </span>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {SCUM_CHAT_COLORS.map((c) => {
+                        const selected = customNotificationForm.chat_color === c.code;
+                        return (
+                          <button
+                            key={c.code}
+                            type="button"
+                            onClick={() =>
+                              setCustomNotificationForm(prev => ({ ...prev, chat_color: c.code }))
+                            }
+                            className={
+                              selected
+                                ? 'h-7 w-7 rounded border-2 border-scum-orange shadow'
+                                : 'h-7 w-7 rounded border border-white/15 hover:border-white/30'
+                            }
+                            style={{ backgroundColor: c.hex }}
+                            title={t(c.labelKey, { defaultValue: c.defaultLabel })}
+                            aria-label={t(c.labelKey, { defaultValue: c.defaultLabel })}
+                          />
+                        );
+                      })}
+                    </div>
+                    <select
+                      className="mt-2 w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:ring-2 focus:ring-scum-panel"
+                      value={customNotificationForm.chat_color}
+                      onChange={(e) =>
+                        setCustomNotificationForm(prev => ({
+                          ...prev,
+                          chat_color: Number(e.target.value) as ScumChatColorCode,
+                        }))
+                      }
+                      aria-label={t('server.notifications.forms.custom.chatColor', { defaultValue: 'In-Game Chat Color' })}
+                    >
+                      {SCUM_CHAT_COLORS.map((c) => (
+                        <option key={c.code} value={c.code}>
+                          {t(c.labelKey, { defaultValue: c.defaultLabel })}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                ) : (
+                  <div className="text-xs text-white/60 flex items-end">
+                    <div className="w-full px-3 py-2 bg-black/40 border border-white/10 rounded-lg text-white/75 leading-relaxed">
+                      {t('server.notifications.forms.custom.announceNoColorHint', {
+                        defaultValue: 'Announce displays an instant global banner on screen (fixed default style, no custom chat color).',
+                      })}
                     </div>
                   </div>
-                  <input
-                    type="text"
-                    className="mt-2 w-full px-3 py-2 bg-black/50 border border-white/10 rounded-lg text-white text-sm focus:outline-none focus:ring-2 focus:ring-scum-panel"
-                    value={customNotificationForm.color}
-                    onChange={(e) =>
-                      setCustomNotificationForm((prev) => ({ ...prev, color: e.target.value }))
-                    }
-                    placeholder="255-255-255"
-                  />
-                </label>
+                )}
               </div>
               {isCooldownActive('custom') && (
                 <div className="text-xs text-yellow-300 bg-yellow-500/10 border border-yellow-500/20 rounded-lg p-2">

@@ -8,7 +8,7 @@ import os
 import re
 import sys
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -251,8 +251,10 @@ def render_warzone_map_png(
     bottom_x: float,
     bottom_y: float,
     status: str = "active",
+    drop_points: Optional[List[Dict[str, Any]]] = None,
+    zoom_to_arena: bool = True,
 ) -> Optional[bytes]:
-    """Render the SCUM map PNG highlighting the rectangular Warzone area."""
+    """Render a SCUM map PNG highlighting the Warzone area and optional loot drop points."""
     map_path = _resolve_map_image_path()
     if map_path is None:
         return None
@@ -279,33 +281,84 @@ def render_warzone_map_png(
         game_to_pixel(min_x, min_y),
         game_to_pixel(max_x, min_y),
     ]
-    xs = [pt[0] * scale_x for pt in corners_px]
-    ys = [pt[1] * scale_y for pt in corners_px]
 
-    left = min(xs)
-    right = max(xs)
-    top = min(ys)
-    bottom = max(ys)
+    drop_points_px: List[Tuple[float, float]] = []
+    for dp in drop_points or []:
+        if not isinstance(dp, dict):
+            continue
+        try:
+            dx = float(dp["x"])
+            dy = float(dp["y"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        drop_points_px.append(game_to_pixel(dx, dy))
+
+    all_pts = corners_px + drop_points_px
+    min_px_x = min(pt[0] for pt in all_pts)
+    max_px_x = max(pt[0] for pt in all_pts)
+    min_px_y = min(pt[1] for pt in all_pts)
+    max_px_y = max(pt[1] for pt in all_pts)
+
+    if zoom_to_arena:
+        raw_span = max(max_px_x - min_px_x, max_px_y - min_px_y)
+        span = min(MAP_WIDTH, max(180.0, raw_span * 1.9 + 40.0))
+        view_cx = (min_px_x + max_px_x) / 2.0
+        view_cy = (min_px_y + max_px_y) / 2.0
+        vx = max(0.0, min(MAP_WIDTH - span, view_cx - span / 2.0))
+        vy = max(0.0, min(MAP_HEIGHT - span, view_cy - span / 2.0))
+
+        crop_left = max(0, min(w - 1, int(round(vx * scale_x))))
+        crop_top = max(0, min(h - 1, int(round(vy * scale_y))))
+        crop_right = max(crop_left + 1, min(w, int(round((vx + span) * scale_x))))
+        crop_bottom = max(crop_top + 1, min(h, int(round((vy + span) * scale_y))))
+        base = base.crop((crop_left, crop_top, crop_right, crop_bottom))
+        vx_actual = float(crop_left) / scale_x
+        vy_actual = float(crop_top) / scale_y
+        span_x_actual = max(1e-6, float(crop_right - crop_left) / scale_x)
+        span_y_actual = max(1e-6, float(crop_bottom - crop_top) / scale_y)
+        out_w, out_h = 760, 760
+        base = base.resize((out_w, out_h), Image.Resampling.LANCZOS)
+    else:
+        vx_actual = 0.0
+        vy_actual = 0.0
+        span_x_actual = MAP_WIDTH
+        span_y_actual = MAP_HEIGHT
+        max_dim = 760
+        if w > max_dim or h > max_dim:
+            base.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+        out_w, out_h = base.size
+
+    def _to_canvas(px_x: float, px_y: float) -> Tuple[float, float]:
+        return (
+            ((px_x - vx_actual) / span_x_actual) * out_w,
+            ((px_y - vy_actual) / span_y_actual) * out_h,
+        )
+
+    canvas_corners = [_to_canvas(px_x, px_y) for px_x, px_y in corners_px]
+    left = min(pt[0] for pt in canvas_corners)
+    right = max(pt[0] for pt in canvas_corners)
+    top = min(pt[1] for pt in canvas_corners)
+    bottom = max(pt[1] for pt in canvas_corners)
 
     # Ensure at least a 20x20 px visible box for very tight arenas
     if (right - left) < 20.0:
         cx = (left + right) / 2.0
         left = max(4.0, cx - 10.0)
-        right = min(w - 4.0, cx + 10.0)
+        right = min(out_w - 4.0, cx + 10.0)
     if (bottom - top) < 20.0:
         cy = (top + bottom) / 2.0
         top = max(4.0, cy - 10.0)
-        bottom = min(h - 4.0, cy + 10.0)
+        bottom = min(out_h - 4.0, cy + 10.0)
 
     is_active = str(status or "active").lower() == "active"
-    fill_rgba = (239, 68, 68, 75) if is_active else (100, 116, 139, 80)
+    fill_rgba = (239, 68, 68, 70) if is_active else (100, 116, 139, 80)
     border_rgba = (239, 68, 68, 255) if is_active else (148, 163, 184, 240)
     accent_rgba = (254, 202, 202, 255) if is_active else (226, 232, 240, 230)
 
-    overlay = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    overlay = Image.new("RGBA", (out_w, out_h), (0, 0, 0, 0))
     draw = ImageDraw.Draw(overlay)
 
-    # Zone rectangle fill + double border
+    # Zone rectangle fill + border
     draw.rectangle([left, top, right, bottom], fill=fill_rgba, outline=border_rgba, width=3)
 
     # Subtle corner ticks
@@ -327,13 +380,21 @@ def render_warzone_map_png(
     draw.line([(center_x, center_y - cross), (center_x, center_y + cross)], fill=accent_rgba, width=2)
     draw.ellipse([center_x - 3, center_y - 3, center_x + 3, center_y + 3], fill=border_rgba, outline=(255, 255, 255, 255))
 
+    # Possible loot drop locations only (no names, no coordinates, no taxi points)
+    for dx_px, dy_px in drop_points_px:
+        mx, my = _to_canvas(dx_px, dy_px)
+        draw.ellipse([mx - 12, my - 12, mx + 12, my + 12], fill=(245, 158, 11, 55))
+        draw.ellipse([mx - 8, my - 8, mx + 8, my + 8], fill=(15, 23, 42, 235))
+        draw.ellipse([mx - 6, my - 6, mx + 6, my + 6], fill=(245, 158, 11, 255))
+        draw.ellipse([mx - 2.2, my - 2.2, mx + 2.2, my + 2.2], fill=(255, 255, 255, 255))
+
     # Top header pill
     safe_area = str(area_name or "Warzone").strip() or "Warzone"
     safe_sector = str(sector_label or "-").strip() or "-"
     prefix = "WARZONE" if is_active else "WARZONE ENDED"
     header_text = f"{prefix}: {safe_area} ({safe_sector})"
 
-    font = _load_font(max(16, int(w * 0.022)))
+    font = _load_font(max(16, int(out_w * 0.022)))
     try:
         bbox = draw.textbbox((0, 0), header_text, font=font)
         text_w = bbox[2] - bbox[0]
@@ -344,9 +405,9 @@ def render_warzone_map_png(
 
     pad_x = 14
     pad_y = 8
-    pill_w = min(w - 24, text_w + pad_x * 2)
+    pill_w = min(out_w - 24, text_w + pad_x * 2)
     pill_h = text_h + pad_y * 2
-    pill_left = max(12.0, (w - pill_w) / 2.0)
+    pill_left = max(12.0, (out_w - pill_w) / 2.0)
     pill_top = 12.0
 
     draw.rounded_rectangle(
@@ -363,12 +424,72 @@ def render_warzone_map_png(
         font=font,
     )
 
-    composed = Image.alpha_composite(base, overlay)
+    # Bottom-left legend pill (Warzone area + Loot Drops when present)
+    legend_font = _load_font(max(13, int(out_w * 0.017)))
+    legend_items: List[Tuple[str, Tuple[int, int, int, int], str]] = [
+        ("rect", border_rgba, "Warzone"),
+    ]
+    if drop_points_px:
+        legend_items.append(("dot", (245, 158, 11, 255), f"Loot Drops ({len(drop_points_px)})"))
 
-    # Resize cleanly to max 760x760 preserving aspect ratio
-    max_dim = 760
-    if w > max_dim or h > max_dim:
-        composed.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+    legend_gap = 14
+    swatch_size = 10
+    swatch_text_gap = 6
+    legend_pad_x = 11
+    legend_pad_y = 7
+    item_widths: List[float] = []
+    max_item_h = 14
+    for _, _, label in legend_items:
+        try:
+            lb = draw.textbbox((0, 0), label, font=legend_font)
+            lw = lb[2] - lb[0]
+            lh = lb[3] - lb[1]
+        except Exception:
+            lw = len(label) * 7
+            lh = 14
+        item_widths.append(swatch_size + swatch_text_gap + lw)
+        if lh > max_item_h:
+            max_item_h = lh
+
+    legend_w = legend_pad_x * 2 + sum(item_widths) + legend_gap * (len(legend_items) - 1)
+    legend_h = max(28, max_item_h + legend_pad_y * 2)
+    legend_left = 12.0
+    legend_top = float(out_h) - legend_h - 12.0
+
+    draw.rounded_rectangle(
+        [legend_left, legend_top, legend_left + legend_w, legend_top + legend_h],
+        radius=8,
+        fill=(11, 14, 19, 215),
+        outline=(51, 65, 85, 220),
+        width=1,
+    )
+
+    cursor_x = legend_left + legend_pad_x
+    center_row_y = legend_top + legend_h / 2.0
+    for idx, (kind, color, label) in enumerate(legend_items):
+        if kind == "rect":
+            draw.rectangle(
+                [cursor_x, center_row_y - 5, cursor_x + swatch_size, center_row_y + 5],
+                fill=(color[0], color[1], color[2], 90),
+                outline=color,
+                width=2,
+            )
+        else:
+            draw.ellipse(
+                [cursor_x + 1, center_row_y - 4, cursor_x + swatch_size - 1, center_row_y + 4],
+                fill=color,
+                outline=(255, 255, 255, 230),
+                width=1,
+            )
+        draw.text(
+            (cursor_x + swatch_size + swatch_text_gap, center_row_y - max_item_h / 2.0 - 1),
+            label,
+            fill=(241, 245, 249, 255),
+            font=legend_font,
+        )
+        cursor_x += item_widths[idx] + legend_gap
+
+    composed = Image.alpha_composite(base, overlay)
 
     out_buf = io.BytesIO()
     composed.convert("RGB").save(out_buf, format="PNG", optimize=True)

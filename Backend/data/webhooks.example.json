@@ -175,6 +175,13 @@
       "target": {"webhook": {"url": null}},
       "state": {}
     },
+    "warzone": {
+      "enabled": false,
+      "display_name": "warzone",
+      "delivery": {"mode": "append"},
+      "target": {"webhook": {"url": null}},
+      "state": {}
+    },
     "playtime_rewards": {
       "enabled": false,
       "display_name": "playtime_rewards",

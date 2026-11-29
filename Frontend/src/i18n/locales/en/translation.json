@@ -70,6 +70,10 @@
       "integrations": {
         "title": "Integrations",
         "description": "Manage public integrations (API keys) for external bots/systems."
+      },
+      "vehicle-cleanup": {
+        "title": "Vehicle Cleanup",
+        "description": "Interactive map and manual double-confirmed cleanup of unowned vehicles."
       }
     },
     "sections": {
@@ -825,14 +829,14 @@
       "scheduleManual": "Manual Only",
       "scheduleModeLabel": "Schedule",
       "searchKitsPlaceholder": "Filter kits...",
-      "sectionSubtitle": "Configure Warzone arenas with rectangular bounds, random kit drops, anti-proximity /warzone taxi, PvP kill/death economy, and live #events Discord map card.",
+      "sectionSubtitle": "Configure Warzone arenas with rectangular bounds, random kit drops, anti-proximity /warzone taxi, PvP kill/death economy, and live #warzone Discord map card.",
       "sectionTitle": "Warzone Event",
       "sectorOverrideLabel": "Sector (auto/custom)",
       "sectorOverrideShort": "Sector",
       "settingsDrawerTitle": "Global Warzone Settings & Editable Messages",
       "settingsSavedMsg": "Warzone settings & messages saved!",
       "startBtn": "Start",
-      "startedMsg": "{{name}} is now active! Initial kits are dropping and the live card is posted in #events.",
+      "startedMsg": "{{name}} is now active! Initial kits are dropping and the live card is posted in #warzone.",
       "startedTitle": "Warzone Started",
       "stopBtn": "Stop",
       "stoppedMsg": "{{name}} has been ended and the Discord card updated.",
@@ -847,7 +851,100 @@
       "taxiPointNamePlaceholder": "Point name (ex: North Hangar)",
       "topCornerLabel": "Top Corner Coordinate",
       "unsavedChanges": "You have unsaved changes in taxi points, drop points, or kits",
-      "zoomArenaBtn": "Zoom Arena"
+      "zoomArenaBtn": "Zoom Arena",
+      "taxiCostLabel": "Taxi Cost (coins)",
+      "taxiFree": "Free",
+      "msgTaxiInsufficientFunds": "/warzone — Insufficient Balance"
+    },
+    "vehicleCleanup": {
+      "title": "Vehicle Cleanup",
+      "subtitle": "Inspect unowned vehicles on the SCUM map, filter by model, and destroy selected vehicles manually with double confirmation.",
+      "safetyBannerTitle": "100% Manual • Unowned Vehicles Only",
+      "safetyBannerDesc": "Owned/locked vehicles are automatically excluded and re-verified on the backend before DestroyVehicle runs.",
+      "refresh": "Refresh Scan",
+      "kpi": {
+        "totalWorld": "Total in World",
+        "ownedProtected": "Owned (Protected)",
+        "unownedTotal": "Unowned Candidates",
+        "unownedScrap": "Non-Functional (Scrap)",
+        "selected": "Selected"
+      },
+      "filters": {
+        "modelsTitle": "Filter Map & List by Model",
+        "showAllModels": "Show all models",
+        "allModels": "All",
+        "stateLabel": "Condition",
+        "stateAll": "All unowned",
+        "stateScrap": "Non-functional (Scrap) only",
+        "stateFunctional": "Functional only",
+        "inactivityLabel": "Min. Time Without Interaction",
+        "inactivityAny": "Any time",
+        "inactivity6h": "> 6 hours",
+        "inactivity24h": "> 24 hours (1 day)",
+        "inactivity48h": "> 48 hours (2 days)",
+        "inactivity72h": "> 72 hours (3 days)",
+        "inactivity120h": "> 120 hours (5 days)",
+        "sectorLabel": "Sector",
+        "allSectors": "All sectors",
+        "playerDistanceLabel": "Min Player Distance (m)",
+        "searchLabel": "Search ID / Model / Sector",
+        "hideNearbyPlayers": "Hide vehicles with an online player closer than {{distance}}m"
+      },
+      "map": {
+        "title": "Unowned Vehicles Map",
+        "subtitle": "{{count}} vehicle(s) plotted • Scroll to zoom, drag to pan",
+        "zoomIn": "Zoom in",
+        "zoomOut": "Zoom out",
+        "reset": "Reset map",
+        "selectedBtn": "Selected",
+        "selectBtn": "Select",
+        "legendScrap": "Unowned non-functional (scrap)",
+        "legendFunctional": "Unowned functional",
+        "legendSelected": "Selected for deletion"
+      },
+      "list": {
+        "showingCount": "{{count}} filtered vehicle(s)",
+        "selectFiltered": "Select filtered",
+        "clearSelection": "Clear",
+        "deleteSelected": "Delete selected ({{count}})",
+        "loading": "Scanning SCUM.db...",
+        "empty": "No unowned vehicles match the current filters.",
+        "trunkItems": "{{count}} item(s)",
+        "locateOnMap": "Locate on map"
+      },
+      "badges": {
+        "scrap": "Non-functional / Scrap",
+        "functional": "Functional",
+        "scrapShort": "Scrap",
+        "functionalShort": "Functional",
+        "playerNearby": "Player nearby ({{distance}}m) — protected by distance limit"
+      },
+      "confirm": {
+        "keyword": "DELETE",
+        "step1Title": "Confirmation 1/2 — Review Selected Vehicles",
+        "step2Title": "Confirmation 2/2 — Permanent Manual Deletion",
+        "step1Desc": "You selected {{count}} unowned vehicle(s) for permanent removal via DestroyVehicle.",
+        "nearbySkipNote": "{{count}} selected vehicle(s) have a player closer than {{distance}}m and will be safely skipped by the backend.",
+        "recheckNote": "Before running DestroyVehicle, the backend re-checks ownership and player proximity to ensure no owned vehicle is ever deleted.",
+        "cancel": "Cancel",
+        "proceedStep2": "Review final confirmation (1/2)",
+        "step2Warning": "This action CANNOT be undone. It will send {{count}} DestroyVehicle command(s) to the SCUM server for verified unowned vehicles.",
+        "typeInstruction": "Type {{keyword}} below to confirm:",
+        "back": "Back",
+        "deleting": "Queueing commands...",
+        "finalBtn": "Confirm Permanent Deletion (2/2) — {{count}}"
+      },
+      "result": {
+        "title": "Manual Cleanup Queued",
+        "destroyed": "{{count}} DestroyVehicle command(s) queued",
+        "skipped": "{{count}} skipped by server safety checks"
+      },
+      "errors": {
+        "loadTitle": "Failed to load vehicles",
+        "limitTitle": "Selection limit",
+        "limitText": "Please select at most 200 vehicles per manual batch.",
+        "destroyTitle": "Cleanup failed"
+      }
     }
   },
   "home": {
@@ -1266,7 +1363,9 @@
         "lockLocation": "Lock location",
         "currentLocation": "Current location",
         "locationUnavailable": "Unavailable",
-        "lastChange": "Last change",
+        "lastMovement": "Last movement",
+        "movementUnavailable": "Not recorded",
+        "lastChange": "Last lock/owner",
         "functional": "Functional",
         "nonFunctional": "Non-functional",
         "status": "Status",
@@ -3263,7 +3362,20 @@
           "duration": "Duration (seconds)",
           "color": "Color (R-G-B)",
           "submit": "Send notification",
-          "help": "Use for short warnings or urgent alerts. Respect the configured cooldown to avoid spam."
+          "help": "Use for short warnings or urgent alerts. Respect the configured cooldown to avoid spam.",
+          "mode": "Delivery Mode",
+          "modeChat": "In-Game Chat (SendChat)",
+          "modeAnnounce": "Screen Banner (Announce)",
+          "chatColor": "In-Game Chat Color",
+          "announceNoColorHint": "Announce displays an instant global banner on screen (fixed default style, no custom chat color).",
+          "chatColors": {
+            "0": "0 - White (Default)",
+            "2": "2 - Green",
+            "3": "3 - Orange",
+            "4": "4 - Yellow",
+            "6": "6 - Cyan (Info)",
+            "7": "7 - Red (Alert)"
+          }
         },
         "admin": {
           "title": "Administrative message",

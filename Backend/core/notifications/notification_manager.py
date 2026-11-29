@@ -897,6 +897,228 @@ class NotificationManager:
             )
             return {"success": False, "error": str(e)}
 
+    @staticmethod
+    def _sanitize_rcon_message(message: str) -> str:
+        """Sanitize custom broadcast text for safe SendChat / Announce RCON commands."""
+        raw = str(message or "").replace("\r", " ").replace("\n", " ").replace('"', "'")
+        cleaned = "".join(ch for ch in raw if ord(ch) >= 32)
+        return " ".join(cleaned.split()).strip()
+
+    def send_quick_rcon_notification(
+        self,
+        message: str,
+        send_mode: str = "chat",
+        chat_color: Any = 6,
+        ssm_db_path: Optional[str] = None,
+        rcon_config_path: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Send an instant quick notification via RCON SendChat (default) or Announce."""
+        try:
+            clean_msg = self._sanitize_rcon_message(message)
+            if not clean_msg:
+                return {"success": False, "error": "Mensagem é obrigatória"}
+
+            mode = str(send_mode or "chat").strip().lower()
+            if mode not in ("chat", "announce"):
+                return {"success": False, "error": "Modo de envio inválido. Use 'chat' ou 'announce'."}
+
+            try:
+                parsed_color = int(chat_color)
+            except (TypeError, ValueError):
+                parsed_color = 6
+            chat_type = parsed_color if parsed_color in (0, 2, 3, 4, 6, 7) else 6
+
+            if not self.can_send_notification("custom"):
+                return {
+                    "success": False,
+                    "message": "Cooldown ativo para notificações personalizadas",
+                }
+
+            from core.rcon_queue_manager import RconQueueManager
+            from utils.rcon_client import parse_listplayers_response, is_rcon_error_response
+            from core.database.connector import DatabaseConnector
+
+            rcon_mgr = RconQueueManager.get_instance(rcon_config_path or "data/config.json")
+            cb_open, cb_rem = rcon_mgr.is_circuit_open()
+            if cb_open:
+                return {
+                    "success": False,
+                    "error": f"RCON temporariamente indisponível (tente novamente em {int(cb_rem) + 1}s)",
+                }
+
+            now_str = datetime.now().strftime("%H:%M:%S")
+
+            if mode == "announce":
+                resp = rcon_mgr.execute_command_sync(
+                    f"Announce {clean_msg}",
+                    delay_after=0.1,
+                    priority=2,
+                    timeout=10.0,
+                    origin="QUICK_NOTIFY",
+                )
+                if is_rcon_error_response(resp, allow_empty=True):
+                    return {
+                        "success": False,
+                        "error": f"Falha ao enviar Announce via RCON: {resp}",
+                    }
+                self.register_notification_sent("custom")
+                self.logger.info(
+                    "Mensagem rápida enviada via RCON Announce",
+                    {"message": clean_msg, "send_mode": "announce"},
+                )
+                self._notify_callbacks(
+                    "custom_notification_sent",
+                    {"message": clean_msg, "send_mode": "announce"},
+                )
+                return {
+                    "success": True,
+                    "message": "Aviso enviado no banner da tela (Announce) com sucesso",
+                    "data": {
+                        "message": clean_msg,
+                        "send_mode": "announce",
+                        "delivered_via": "announce",
+                        "recipients": None,
+                        "time": now_str,
+                    },
+                }
+
+            try:
+                raw_lp = rcon_mgr.execute_command_sync(
+                    "ListPlayers",
+                    delay_after=0.05,
+                    priority=2,
+                    timeout=8.0,
+                    origin="QUICK_NOTIFY",
+                )
+            except Exception as lp_err:
+                return {"success": False, "error": f"Falha ao conectar ao RCON: {lp_err}"}
+
+            if is_rcon_error_response(raw_lp, allow_empty=True):
+                return {"success": False, "error": f"Falha ao consultar jogadores no RCON: {raw_lp}"}
+
+            online_ids: List[str] = []
+            seen_ids = set()
+            for player in parse_listplayers_response(raw_lp or ""):
+                sid = str(player.get("steam_id") or "").strip()
+                if sid and sid not in seen_ids:
+                    seen_ids.add(sid)
+                    online_ids.append(sid)
+
+            if not online_ids and not str(raw_lp or "").strip() and ssm_db_path:
+                try:
+                    with DatabaseConnector.get_connection(ssm_db_path, write_mode=False) as conn:
+                        rows = conn.execute(
+                            "SELECT steam_id FROM players_online WHERE status = 'online'"
+                        ).fetchall()
+                        for r in rows:
+                            sid = str(r[0] or "").strip()
+                            if sid and sid not in seen_ids:
+                                seen_ids.add(sid)
+                                online_ids.append(sid)
+                except Exception:
+                    pass
+
+            if not online_ids:
+                resp_fb = rcon_mgr.execute_command_sync(
+                    f"Announce {clean_msg}",
+                    delay_after=0.1,
+                    priority=2,
+                    timeout=10.0,
+                    origin="QUICK_NOTIFY",
+                )
+                if is_rcon_error_response(resp_fb, allow_empty=True):
+                    return {
+                        "success": False,
+                        "error": f"Falha ao enviar fallback Announce via RCON: {resp_fb}",
+                    }
+                self.register_notification_sent("custom")
+                self.logger.info(
+                    "Mensagem rápida enviada via fallback Announce (0 jogadores online)",
+                    {"message": clean_msg, "send_mode": "chat", "chat_color": chat_type},
+                )
+                self._notify_callbacks(
+                    "custom_notification_sent",
+                    {"message": clean_msg, "send_mode": "chat", "chat_color": chat_type, "recipients": 0},
+                )
+                return {
+                    "success": True,
+                    "message": "Nenhum jogador online no momento — aviso enviado via Announce",
+                    "data": {
+                        "message": clean_msg,
+                        "send_mode": "chat",
+                        "chat_color": chat_type,
+                        "delivered_via": "announce_fallback",
+                        "recipients": 0,
+                        "time": now_str,
+                    },
+                }
+
+            futures = [
+                rcon_mgr.enqueue_command(
+                    f'SendChat {chat_type} "{clean_msg}" {sid}',
+                    delay_after=0.05,
+                    priority=2,
+                    origin="QUICK_NOTIFY",
+                )
+                for sid in online_ids
+            ]
+
+            delivered = 0
+            last_err: Optional[Exception] = None
+            for fut in futures:
+                try:
+                    resp = fut.result(timeout=10.0)
+                    if is_rcon_error_response(resp, allow_empty=True):
+                        last_err = RuntimeError(str(resp))
+                    else:
+                        delivered += 1
+                except Exception as fut_err:
+                    last_err = fut_err
+
+            if delivered == 0 and last_err is not None:
+                return {
+                    "success": False,
+                    "error": f"Falha ao enviar mensagem no chat via RCON: {last_err}",
+                }
+
+            self.register_notification_sent("custom")
+            self.logger.info(
+                "Mensagem rápida enviada no chat via RCON SendChat",
+                {
+                    "message": clean_msg,
+                    "send_mode": "chat",
+                    "chat_color": chat_type,
+                    "recipients": delivered,
+                },
+            )
+            self._notify_callbacks(
+                "custom_notification_sent",
+                {
+                    "message": clean_msg,
+                    "send_mode": "chat",
+                    "chat_color": chat_type,
+                    "recipients": delivered,
+                },
+            )
+            return {
+                "success": True,
+                "message": f"Mensagem enviada no chat do jogo para {delivered} jogador(es) online",
+                "data": {
+                    "message": clean_msg,
+                    "send_mode": "chat",
+                    "chat_color": chat_type,
+                    "delivered_via": "send_chat",
+                    "recipients": delivered,
+                    "time": now_str,
+                },
+            }
+
+        except Exception as e:
+            self.logger.error(
+                "Erro ao enviar mensagem rápida via RCON", {"error": str(e)}
+            )
+            return {"success": False, "error": str(e)}
+
     def send_custom_notification_original_behavior(
         self, message: str, duration: int = 15, color: str = "255-255-255"
     ) -> Dict[str, Any]:
